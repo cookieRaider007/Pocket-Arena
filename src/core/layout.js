@@ -6,13 +6,16 @@
  * Rendering, physics, scoring and input all read from this one file, so what you
  * see is always what the ball hits.
  */
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 
 /** Arena scale at which the ball is 24 cm across: the ring, net and board then have real dimensions too. */
 export const REAL_SCALE = 6.7;
 
 /** Scale at which the ball is 14 cm across and fills an open hand, so you can see it while you shoot from the palm. */
 export const HAND_SIZE = 4;
+
+/** Baskets in a row that set off the celebration, and again at every multiple. */
+export const HOT_STREAK = 5;
 
 export const ARENA = {
   width: 0.70,

@@ -12,7 +12,7 @@ export const DEFAULTS = {
     hand: 'right', gripEase: 1, menuWindow: 0.5, handView: 'real', collisions: true,
     spawn: 'cradle', respawn: 0.45, onTable: true,
     master: 0.8, effects: 1, crowd: 0.6, ui: 0.7, mute: false,
-    preset: 'balanced', fps: 72, resolution: 1, foveation: 0.6, reflections: true, depth: false, dev: false, tuned: false,
+    preset: 'balanced', fps: 72, resolution: 1, foveation: 0.6, reflections: true, celebrate: true, depth: false, dev: false, tuned: false,
   },
   placement: { scale: 1, height: null, distance: 0.68, yaw: 0, ringDistance: null, ringHeight: null, ballSpot: null, anchor: null, locked: true },
   stats: { made: 0, attempts: 0, swishes: 0, points: 0, bestStreak: 0, longest: 0, rushBest: 0, rushGames: 0, playSeconds: 0 },

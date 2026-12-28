@@ -66,10 +66,28 @@ export function synthesise(sr) {
     beep: modal(sr, 0.2, [[880, 1, 0.09], [1760, 0.25, 0.05]], null, 22),
     go: modal(sr, 0.5, [[1318.5, 1, 0.22], [2637, 0.25, 0.1], [1975, 0.3, 0.15]], null, 23),
     chime: modal(sr, 1.1, [[784, 0.7, 0.32], [1174.7, 0.6, 0.36], [1568, 0.45, 0.4], [2349, 0.2, 0.2]], null, 24),
+    fanfare: fanfare(sr),
     buzzer: buzzer(sr),
     cheer: crowd(sr, 2.6, 1), groan: crowd(sr, 1.4, -1),
     roll: roll(sr),
   };
+}
+
+/** A low thump, then brass climbing to a held chord. */
+function fanfare(sr) {
+  const dur = 1.9, n = Math.floor(sr * dur), out = new Float32Array(n);
+  const notes = [[392, 0, 0.13], [523.3, 0.12, 0.13], [659.3, 0.24, 0.13], [784, 0.36, 1.5], [523.3, 0.36, 1.5], [659.3, 0.36, 1.5], [1046.5, 0.38, 1.45]];
+  for (const [f, start, len] of notes) {
+    let lp = 0;
+    for (let i = Math.floor(start * sr); i < Math.min(n, (start + len) * sr); i++) {
+      const t = i / sr - start, vib = 1 + 0.004 * Math.sin(TAU * 5.5 * t) * Math.min(1, t * 3);
+      const saw = ((t * f * vib) % 1) + ((t * f * 1.004) % 1) - 1, env = Math.min(1, t / 0.015) * Math.min(1, (len - t) / 0.05) * Math.exp(-t * 1.5);
+      lp += (saw - lp) * (0.08 + 0.3 * Math.exp(-t * 7)); // bright attack, mellow hold
+      out[i] += lp * env * 0.4;
+    }
+  }
+  for (let i = 0; i < sr * 0.35; i++) { const t = i / sr; out[i] += Math.sin(TAU * (52 * t + 3.2 * (1 - Math.exp(-t * 26)))) * Math.exp(-t * 11) * 0.8; }
+  return finish(out, sr, 0.85);
 }
 
 function buzzer(sr) {

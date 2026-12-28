@@ -2,6 +2,13 @@
 
 Versions follow semantic versioning. Saves carry a schema number, and new settings are filled in so progress survives updates.
 
+## 0.3.0 (2026-12-28)
+
+- **Five in a row:** confetti from both corners of the backboard, a shock wave off the rim, a fanfare with a roaring crowd, controller vibration and a big "5 IN A ROW!". It happens again at ten, fifteen and so on.
+- From the fifth basket until your next miss, the rim burns and every shot leaves a trail of embers.
+- Works at every size, in every mode, with the full court or board and ring only. Settings can turn it off.
+- Effects are animated on the graphics chip: at most four extra draw calls per eye, no new textures, and nothing drawn outside a run.
+
 ## 0.2.1 (2026-12-28)
 
 - **Move ball** (main menu): pinch or squeeze where you want the next ball to wait. It comes to your hand even from inside your desk, stays where you let go, and is remembered. Buttons nudge it, or put it back.

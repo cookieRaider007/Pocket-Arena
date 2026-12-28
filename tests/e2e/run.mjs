@@ -428,6 +428,30 @@ test('move ball: rescue it from inside the desk, keep it there, remember it, put
   ok(d(again[0], r.final) < 0.05, `not remembered ${JSON.stringify([again, r])}`); ok(d(again[1], r.usual) < 0.05, `not put back ${JSON.stringify([again, r.usual])}`);
 });
 
+test('five in a row: celebration at every size, burning rim until a miss, nothing left behind', async (p) => {
+  await enter(p);
+  const r = await p.evaluate(async () => {
+    const a = pocketArena, party = a.view.party, out = [], played = []; const real = a.audio.play.bind(a.audio); a.audio.play = (n, o) => { played.push(n); real(n, o); };
+    const draw = async () => { rig.draw = true; await rig.tick(1); rig.draw = false; return { calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles }; };
+    const make = async (good = true) => {
+      const b = rig.ready(), K = a.placement.scale, s = { x: 0, y: 0.2, z: 0.24 }, T = 0.45 * Math.sqrt(7.5 / a.sim.physics.g), g = a.sim.physics.g; a.sim.grab(b, 't'); a.sim.moveHeld(b, s, b.quat); await rig.tick(3);
+      a.sim.release(b, { x: good ? 0 : 0.5, y: (0.072 + 0.5 * g * T * T) / T, z: -0.34 / T }, { x: 9, y: 0, z: 0 }); await rig.tick(Math.ceil(90 * Math.sqrt(K)));
+    };
+    for (const k of [1, 6.7]) {
+      a.setSize(k); a.startMode('free'); await rig.tick(80); const o = { k }; played.length = 0; let bursts = 0; const burst = party.burst.bind(party); party.burst = () => { bursts++; burst(); };
+      for (let i = 0; i < 4; i++) await make(); o.early = bursts; o.coldRim = party.flames.visible;
+      const b5 = make(); await b5; o.streak = a.mode.streak; o.bursts = bursts; o.fanfare = played.filter((n) => n === 'fanfare').length;
+      party.burst(); await rig.tick(20); const peak = await draw(); party.group.visible = false; const before = await draw(); party.group.visible = true; o.calls = peak.calls - before.calls; o.tris = peak.tris - before.tris; o.flames = party.flames.visible;
+      await rig.tick(330); o.paperGone = !party.confetti.visible; await make(false); await rig.tick(260); o.out = !party.flames.visible && !party.embers.visible && a.mode.streak === 0;
+      party.burst = burst; out.push(o);
+    }
+    a.set('celebrate', false); a.setSize(1); await rig.tick(80); for (let i = 0; i < 5; i++) await make(); out.push({ off: !party.confetti.visible && !party.flames.visible, streak: a.mode.streak }); return out;
+  });
+  for (const o of r.slice(0, 2)) ok(o.early === 0 && !o.coldRim && o.streak === 5 && o.bursts === 1 && o.fanfare === 1 && o.flames && o.paperGone && o.out && o.calls <= 8 && o.tris < 5000, JSON.stringify(r));
+  ok(r[2].off && r[2].streak === 5, JSON.stringify(r[2]));
+  return `adds ${r[1].calls} draw calls and ${r[1].tris} triangles for both eyes`;
+});
+
 test('Quest browser starts light, and a chosen preset is kept', async (p) => {
   const r = await p.evaluate(() => { const a = pocketArena, s = a.store.settings; return { p: s.preset, k: a.view.floor.material.map.image.width, dpr: a.renderer.getPixelRatio(), ref: s.reflections }; });
   ok(r.p === 'performance' && r.k === 1024 && r.dpr === 1 && !r.ref, JSON.stringify(r));

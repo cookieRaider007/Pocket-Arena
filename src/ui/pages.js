@@ -174,6 +174,7 @@ settingsPage('graphics', (app, s, b) => {
     text(L, 610, 300, 'Refresh rate', { color: '#f6efdf', size: 38 }),
     { type: 'choice', x: L + 250, y: 594, w: 330, h: 80, options: [[72, '72'], [90, '90'], [120, '120']], get: () => s.fps, set: (v) => app.set('fps', v) },
     toggle(R, 594, W, 'Developer panel', ...b('dev')),
-    text(L, 712, 1184, 'Real objects cover arena is experimental, costs frame rate, and starts the next time you enter. The desk itself can hide the bottom of the arena.', { size: 32 }),
+    toggle(L, 694, 1184, 'Celebrate 5 in a row', ...b('celebrate')),
+    text(L, 790, 1184, 'Real objects cover arena is experimental, costs frame rate, and starts the next time you enter.', { size: 30 }),
   ];
 });

@@ -13,10 +13,12 @@ export class Toasts {
     });
     this.i = 0; this.fit = 1; // smaller relative to a big hoop
   }
-  show(text, { sub = '', color = '#fff1d6', y = 0.345, z = -0.03, life = 1.1, size = 1 } = {}) {
+  show(text, { sub = '', color = '#fff1d6', y = 0.345, z = -0.03, life = 1.1, size = 1, fit = false } = {}) {
     const k = this.items[this.i = (this.i + 1) % this.items.length], { ctx: c } = k;
     c.clearRect(0, 0, 512, 160); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-    c.font = `700 ${sub ? 84 : 112}px ${FONT}`; c.strokeStyle = 'rgba(6,14,17,.85)'; c.lineWidth = 14; c.fillStyle = color;
+    let px = sub ? 84 : 112; c.font = `700 ${px}px ${FONT}`;
+    if (fit) while (c.measureText(text).width > 480) c.font = `700 ${px -= 4}px ${FONT}`;
+    c.strokeStyle = 'rgba(6,14,17,.85)'; c.lineWidth = 14; c.fillStyle = color;
     const ty = sub ? 56 : 84; c.strokeText(text, 256, ty); c.fillText(text, 256, ty);
     if (sub) { c.font = `700 44px ${FONT}`; c.lineWidth = 10; c.strokeText(sub, 256, 126); c.fillStyle = '#ffb347'; c.fillText(sub, 256, 126); }
     k.texture.needsUpdate = true; k.t = 0; k.life = life; k.y = y; k.size = size; k.mesh.position.set(0, y, z); k.mesh.visible = true;

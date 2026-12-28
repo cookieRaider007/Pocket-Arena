@@ -9,6 +9,7 @@ import { Batch } from './geometry.js';
 import { PALETTE as C } from './materials.js';
 import { createBallUniforms, createFloor, createTableShadow, updateBallUniforms } from './Floor.js';
 import { LedStrip, ScoreboardFace, labelTexture } from './Displays.js';
+import { Celebration } from './Celebration.js';
 import { FADE } from '../game/Simulation.js';
 import { NetView } from './NetView.js';
 
@@ -38,6 +39,7 @@ export class ArenaView {
     this.root.add(this.net.strands, this.net.knots);
     this.#balls();
     this.#trajectory();
+    this.party = new Celebration(); this.root.add(this.party.group);
     this.rimFlash = 0;
   }
 
@@ -277,6 +279,7 @@ export class ArenaView {
   /** Things that must not grow with the arena: ball smoothness goes up, the menu button keeps its real size. */
   setScale(scale, loose) {
     this.ballMesh.geometry = this.heldMesh.geometry = this.ballShapes[scale > ARENA.courtScale ? 1 : 0];
+    this.party.setScale(scale);
     this.mat.grain.value = 1 + 1.2 * realness(scale); // leather grain is much coarser on a mini ball
     this.menuButton.scale.setScalar(loose ? 1 / scale : 1);
   }
@@ -320,7 +323,10 @@ export class ArenaView {
     this.net.update();
     this.led.update(dt);
     this.rimFlash = Math.max(0, this.rimFlash - dt * 1.8);
-    this.mat.rim.emissive.setRGB(0.55 * this.rimFlash, 0.17 * this.rimFlash, 0.02 * this.rimFlash);
+    this.party.update(dt, sim.balls);
+    const { glow } = this.party, rim = Math.max(this.rimFlash, glow * 1.3);
+    this.mat.rim.emissive.setRGB(0.55 * rim, 0.17 * rim, 0.02 * rim);
+    this.ledMaterial.color.setRGB(1 + glow * 0.9, 1 + glow * 0.35, 1 - glow * 0.35);
     this.menuCap.position.y = 0.004 - menuPress * 0.004;
   }
 }

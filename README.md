@@ -1,6 +1,6 @@
 # Pocket Arena
 
-A miniature basketball arena that sits on your real desk, for the Meta Quest 3 browser. Version 0.2.1.
+A miniature basketball arena that sits on your real desk, for the Meta Quest 3 browser. Version 0.3.0.
 
 ## Put it online with GitHub Pages
 
@@ -39,6 +39,8 @@ On a computer: drag a ball upwards to throw, drag empty space to look around, sc
 At real size, clear some space: you will be swinging your arms, and the board is 1.7 m wide.
 
 If the ball waits somewhere awkward, or inside your desk: menu > **Move ball**, then pinch where you want it.
+
+Make five in a row and the arena celebrates. The rim keeps burning until you miss.
 
 If the headset browser struggles, close other tabs and apps, keep **Settings > Graphics** on **Performance**, and try **Board and ring only**.
 

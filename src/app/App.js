@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, AmbientLight, CylinderGeometry, DirectionalLight, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from 'three';
-import { ARENA, BALL, HAND_SIZE, HOOP, MENU_BUTTON, VERSION, realness } from '../core/layout.js';
+import { ARENA, BALL, HAND_SIZE, HOOP, HOT_STREAK, MENU_BUTTON, VERSION, realness } from '../core/layout.js';
 import { HEADSET, SMALL } from '../core/device.js';
 import { Store, tuneForHeadset } from '../core/Store.js';
 import { PhysicsWorld } from '../physics/PhysicsWorld.js';
@@ -156,10 +156,20 @@ export class App {
     stats.made++; stats.points += r.points; if (e.swish) stats.swishes++;
     stats.bestStreak = Math.max(stats.bestStreak, st); stats.longest = Math.max(stats.longest, e.shot.kind === 'loose' ? 0 : e.distance);
     this.store.save();
-    this.toasts.show(`+${r.points}`, { sub: r.sub });
     this.view.flash(e.swish ? 1 : 0.6);
+    if (st >= HOT_STREAK && st % HOT_STREAK === 0 && this.store.settings.celebrate) { this.#celebrate(st, r, at); return; }
+    this.toasts.show(`+${r.points}`, { sub: r.sub });
     this.audio.play('cheer', { gain: Math.min(0.75, 0.16 + st * 0.07 + (e.swish ? 0.08 : 0)), rate: 0.96 + Math.random() * 0.08, pos: at, gap: 0.4 });
     this.pulseAll(0.45, 40);
+  }
+
+  /** Five in a row, ten, fifteen: a moment of its own. */
+  #celebrate(streak, r, at) {
+    this.view.party.burst();
+    this.toasts.show(`${streak} IN A ROW!`, { sub: `+${r.points}  ${streak > HOT_STREAK ? 'UNSTOPPABLE' : 'ON FIRE'}`, color: '#ffc861', life: 2.4, size: 1.7, fit: true });
+    this.audio.play('fanfare', { gain: 0.8, rate: 2 ** (Math.min(4, streak / HOT_STREAK - 1) / 12), pos: at });
+    this.audio.play('cheer', { gain: 0.95, pos: at, gap: 0 });
+    [0, 110, 220, 400].forEach((ms, i) => setTimeout(() => this.pulseAll(i === 3 ? 0.9 : 0.55, i === 3 ? 220 : 60), ms));
   }
 
   #handEvent(type, e) {
@@ -175,7 +185,7 @@ export class App {
       this.inXR = true; this.paused = false; this.blurred = false; this.needPlace = 3; this.anchorReady = false;
       this.reduced = 0; this.slow = 0; this.settled = 2.5;
       document.body.classList.add('xr');
-      this.sim.resetAll(); this.stationHead = null; this.spotRoom = null; this.ballDrag = null;
+      this.sim.resetAll(); this.stationHead = null; this.spotRoom = null; this.ballDrag = null; this.view.party.prepare();
       this.placement.target.scale = this.placement.scale = Math.min(ARENA.maxScale, Math.max(ARENA.minScale, this.store.placement.scale || 1));
       this.startMode('free', true);
       this.applySettings();
@@ -219,7 +229,7 @@ export class App {
 
   startMode(id, quiet = false) {
     this.modeId = id; this.mode = new MODES[id](this); this.result = null;
-    this.sim.clearBalls(); this.#applyStage(); this.mode.start();
+    this.sim.clearBalls(); this.view.party.reset(); this.#applyStage(); this.mode.start();
     this.closeMenu();
     if (!quiet) this.audio.play('click');
   }
@@ -484,6 +494,7 @@ export class App {
     }
     this.#showAim();
     view.scoreboard.set(this.mode.board());
+    view.party.hot = this.store.settings.celebrate && this.mode.streak >= HOT_STREAK;
     view.update(dt, this.inverse, this.menuPressAmount);
     this.toasts.update(dt); this.panel.update(dt);
     this.#sound();
