@@ -1,10 +1,10 @@
 import {
   BoxGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  GreaterDepth, PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
+  PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, BALL, BOARD, COURT, DISPENSER, FLICK_TEE, HOOP, LED, MENU_BUTTON, SCOREBOARD, STANDS, SUPPORT } from '../core/layout.js';
+import { ARENA, BALL, BOARD, COURT, DISPENSER, FLICK_TEE, HOOP, LED, MENU_BUTTON, SCOREBOARD, STANDS, SUPPORT, realness } from '../core/layout.js';
 import { Batch } from './geometry.js';
 import { PALETTE as C } from './materials.js';
 import { createBallUniforms, createFloor, createTableShadow, updateBallUniforms } from './Floor.js';
@@ -224,10 +224,7 @@ export class ArenaView {
     this.ballMesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.ballMesh.frustumCulled = false; this.ballMesh.matrixAutoUpdate = false;
     this.root.add(this.ballMesh);
-    // The part of a held ball that a hand covers, drawn as if seen through the hand.
-    const through = this.mat.ball.clone();
-    Object.assign(through, { transparent: true, opacity: 0.55, depthFunc: GreaterDepth, depthWrite: false });
-    this.heldMesh = new InstancedMesh(geo, through, 2);
+    this.heldMesh = new InstancedMesh(geo, this.mat.heldBall, 2);
     this.heldMesh.instanceMatrix.setUsage(DynamicDrawUsage);
     Object.assign(this.heldMesh, { frustumCulled: false, matrixAutoUpdate: false, renderOrder: 7, count: 0, visible: false });
     this.root.add(this.heldMesh);
@@ -280,6 +277,7 @@ export class ArenaView {
   /** Things that must not grow with the arena: ball smoothness goes up, the menu button keeps its real size. */
   setScale(scale, loose) {
     this.ballMesh.geometry = this.heldMesh.geometry = this.ballShapes[scale > ARENA.courtScale ? 1 : 0];
+    this.mat.grain.value = 1 + 1.2 * realness(scale); // leather grain is much coarser on a mini ball
     this.menuButton.scale.setScalar(loose ? 1 / scale : 1);
   }
 

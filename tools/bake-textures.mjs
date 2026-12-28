@@ -7,7 +7,7 @@
  */
 import sharp from 'sharp';
 import { mkdirSync } from 'node:fs';
-import { ARENA, BALL, BOARD, COURT, COURT_SCALE, HOOP, SCOREBOARD, SUPPORT } from '../src/core/layout.js';
+import { ARENA, BOARD, COURT, COURT_SCALE, HOOP, SCOREBOARD, SUPPORT } from '../src/core/layout.js';
 
 const OUT = new URL('../public/textures/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
@@ -151,62 +151,25 @@ async function hardwood() {
 
 // ------------------------------------------------------------------ basketball
 async function leather() {
-  const W = 2048, H = 1024;
-  // Pebbles sit on a spherical Fibonacci lattice, so they are the same size everywhere, with no pinching at the poles.
-  const count = Math.round((4 * Math.PI * BALL.radius ** 2) / 0.00088 ** 2), pts = [];
-  const bins = 90, grid = Array.from({ length: bins * bins * 2 }, () => []);
-  const ga = Math.PI * (3 - Math.sqrt(5));
-  for (let i = 0; i < count; i++) {
-    const y = 1 - (2 * (i + 0.5)) / count, r = Math.sqrt(1 - y * y), a = i * ga;
-    const p = [Math.cos(a) * r + (hash(i, 1) - 0.5) * 0.016, y + (hash(i, 2) - 0.5) * 0.016, Math.sin(a) * r + (hash(i, 3) - 0.5) * 0.016, 0.8 + hash(i, 4) * 0.35];
-    pts.push(p);
-    const th = Math.acos(clamp(p[1], -1, 1)), ph = Math.atan2(p[2], p[0]) + Math.PI;
-    grid[Math.min(bins - 1, Math.floor((th / Math.PI) * bins)) * bins * 2 + (Math.floor((ph / (2 * Math.PI)) * bins * 2) % (bins * 2))].push(p);
-  }
-  const seam = (x, y, z) => {
-    let d = Math.min(Math.abs(Math.asin(clamp(y, -1, 1))), Math.abs(Math.asin(clamp(x, -1, 1))));
-    const ang = Math.acos(Math.min(1, Math.abs(z))), phi = Math.atan2(y, x);
-    d = Math.min(d, Math.abs(ang - (0.8 + 0.2 * Math.cos(2 * phi))) * 0.93);
-    return d * BALL.radius;
-  };
-  const label = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
-    <g font-family="Barlow Condensed" font-weight="800" text-anchor="middle" fill="#fff">
-    <text x="1024" y="372" font-size="78" letter-spacing="4">POCKET ARENA</text>
-    <text x="1024" y="700" font-size="44" letter-spacing="6">MINI SERIES 36</text></g></svg>`)).ensureAlpha().raw().toBuffer();
-  const alb = new Uint8Array(W * H * 3), hgt = new Float32Array(W * H), rgh = new Uint8Array(W * H * 3);
-  for (let j = 0; j < H; j++) {
-    const th = ((j + 0.5) / H) * Math.PI, sy = Math.sin(th), cy = Math.cos(th);
-    const tb = Math.min(bins - 1, Math.floor((th / Math.PI) * bins)), span = Math.min(bins, Math.ceil(0.035 / Math.max(0.02, sy) / (Math.PI / bins)));
-    for (let i = 0; i < W; i++) {
-      const ph = ((i + 0.5) / W) * Math.PI * 2, x = -Math.cos(ph) * sy, y = cy, z = Math.sin(ph) * sy; // matches THREE.SphereGeometry
-      const pb = Math.floor((((Math.atan2(z, x) + Math.PI) / (2 * Math.PI)) * bins * 2)) % (bins * 2);
-      let peb = 0;
-      for (let a = -1; a <= 1; a++) {
-        const row = tb + a; if (row < 0 || row >= bins) continue;
-        for (let b = -span; b <= span; b++) for (const p of grid[row * bins * 2 + ((pb + b + bins * 4) % (bins * 2))]) {
-          const d = Math.hypot(p[0] - x, p[1] - y, p[2] - z) * BALL.radius;
-          peb = Math.max(peb, p[3] * (1 - smooth(0.0001, 0.00046, d)));
-        }
-      }
-      const s = seam(x, y, z), groove = 1 - smooth(0.00036, 0.00062, s), lip = 1 - smooth(0.0006, 0.0016, s);
-      const k = j * W + i, txt = (label[k * 4 + 3] / 255) * (1 - groove);
-      const mott = noise(x * 5 + 9, y * 5 + z * 4 + 9, 3) * 0.6 + noise(x * 17 + 40, y * 17 + z * 15 + 40, 4) * 0.4;
-      const l = 0.8 + mott * 0.26 + peb * 0.11 - lip * 0.12;
-      let r = 196 * l, g = 88 * l, b = 34 * l;
-      r = mix(r, 40, txt * 0.86); g = mix(g, 22, txt * 0.86); b = mix(b, 16, txt * 0.86);
-      r = mix(r, 23, groove); g = mix(g, 19, groove); b = mix(b, 18, groove);
-      alb[k * 3] = clamp(r, 0, 255); alb[k * 3 + 1] = clamp(g, 0, 255); alb[k * 3 + 2] = clamp(b, 0, 255);
-      hgt[k] = peb * (1 - lip) * (1 - txt * 0.5) - (1 - smooth(0.0002, 0.0011, s)) * 2.6;
-      const ro = clamp(0.6 - peb * 0.16 + groove * 0.1 + (mott - 0.5) * 0.12 - txt * 0.12) * 255;
-      rgh[k * 3] = 255 * (1 - groove * 0.55) * (0.86 + peb * 0.14); rgh[k * 3 + 1] = ro; rgh[k * 3 + 2] = 0;
+  // One small repeating patch of pebbled leather. Colour and seams are drawn by the ball's shader,
+  // so they stay sharp at any size. RG: surface slope, B: height.
+  const N = 512, cols = 22, rows = 24, cell = (i, n) => ((i % n) + n) % n, hgt = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x / N) * cols, v = (y / N) * rows, r0 = Math.floor(v);
+    let f1 = 9, f2 = 9, size = 1;
+    for (let r = r0 - 2; r <= r0 + 2; r++) for (let c = Math.floor(u) - 2; c <= Math.floor(u) + 2; c++) {
+      const ci = cell(c, cols), ri = cell(r, rows);
+      const d = Math.hypot(c + 0.5 + (ri % 2) * 0.5 + (hash(ci, ri, 1) - 0.5) * 0.5 - u, (r + 0.5 + (hash(ci, ri, 2) - 0.5) * 0.5 - v) * (cols / rows));
+      if (d < f1) { f2 = f1; f1 = d; size = 0.8 + hash(ci, ri, 3) * 0.2; } else if (d < f2) f2 = d;
     }
+    hgt[y * N + x] = size * Math.sqrt(smooth(0.04, 0.62, f2 - f1)) * (1 - 0.35 * f1 * f1);
   }
-  // Longitude texels shrink towards the poles; scale the horizontal slope to match.
-  const nrm = normalFromHeight(hgt, W, H, 1.5, true);
-  const down = (b, name, o) => sharp(Buffer.from(b.buffer), { raw: { width: W, height: H, channels: 3 } }).resize(1024, 512, { kernel: 'lanczos3' }).webp(o).toFile(OUT + name).then((i) => console.log(name, '1024x512', (i.size / 1024).toFixed(0) + ' KB'));
-  await down(alb, 'ball_albedo.webp', { quality: 92, smartSubsample: true });
-  await down(nrm, 'ball_normal.webp', { quality: 92, smartSubsample: true });
-  await down(rgh, 'ball_orm.webp', { quality: 88, smartSubsample: true });
+  const out = new Uint8Array(N * N * 3), at = (x, y) => hgt[cell(y, N) * N + cell(x, N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 3, dx = (at(x - 1, y) - at(x + 1, y)) * 3.2, dy = (at(x, y + 1) - at(x, y - 1)) * 3.2, l = Math.hypot(dx, dy, 1);
+    out[i] = 127.5 + (127.5 * dx) / l; out[i + 1] = 127.5 + (127.5 * dy) / l; out[i + 2] = 255 * at(x, y);
+  }
+  await save(out, N, N, 3, 'leather.webp', { quality: 90, smartSubsample: true });
 }
 
 // ------------------------------------------------------------------ walnut plinth

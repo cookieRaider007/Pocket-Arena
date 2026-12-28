@@ -120,7 +120,7 @@ export class Simulation extends Emitter {
     b.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
     b.body.setTranslation(b.serveFrom, true);
     // Show the seams at a natural three-quarter angle.
-    const q = { x: 0.23, y: 0.36 + (b.id % 3) * 0.2, z: 0.1, w: 0.85 };
+    const q = { x: -0.22, y: 0.1 + (b.id % 3) * 0.09, z: 0.12, w: 0.95 };
     const l = Math.hypot(q.x, q.y, q.z, q.w);
     q.x /= l; q.y /= l; q.z /= l; q.w /= l;
     b.body.setRotation(q, true);
@@ -317,7 +317,7 @@ export class Simulation extends Emitter {
       b.pos.x = f.x + (s.x - f.x) * e; b.pos.y = f.y + (s.y - f.y) * e + hop; b.pos.z = f.z + (s.z - f.z) * e;
     } else {
       b.pos.x = s.x; b.pos.z = s.z;
-      b.pos.y = s.y + (s.bob ? Math.sin(this.time * 1.7) * 0.004 : 0);
+      b.pos.y = s.y + (s.bob ? (Math.sin(this.time * 1.7) * 0.004) / Math.max(1, this.physics.scale) : 0);
     }
     b.body.setNextKinematicTranslation(b.pos);
   }

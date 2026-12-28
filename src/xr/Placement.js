@@ -131,6 +131,16 @@ export class Placement {
     return best;
   }
 
+  /** Height of the highest detected table under a ball of radius `r` at `p`, or null. The floor does not count. */
+  tableUnder(p, r, headY) {
+    let top = null;
+    for (const s of this.planes) {
+      if (s.y < 0.35 || s.y > headY - 0.1 || p.x < s.minX - r || p.x > s.maxX + r || p.z < s.minZ - r || p.z > s.maxZ + r) continue;
+      if (top === null || s.y > top) top = s.y;
+    }
+    return top;
+  }
+
   /** Real-world height calibration: rest a fingertip on the table and hold still. */
   startTouch() { this.touch = { still: 0, last: new Vector3(), wait: 0.8 }; }
   updateTouch(tip, dt) {

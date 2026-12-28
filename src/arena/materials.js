@@ -1,4 +1,5 @@
-import { Color, MeshBasicMaterial, MeshStandardMaterial, Scene, Mesh, BoxGeometry, PMREMGenerator, BackSide, SphereGeometry } from 'three';
+import { GreaterDepth, Color, MeshBasicMaterial, MeshStandardMaterial, Scene, Mesh, BoxGeometry, PMREMGenerator, BackSide, SphereGeometry } from 'three';
+import { createBallMaterial } from './BallMaterial.js';
 
 /** Shared palette: maple, petrol ink, brass, cream. */
 export const PALETTE = {
@@ -8,6 +9,7 @@ export const PALETTE = {
 /** A handful of shared materials; colours live on vertices so parts can be merged. */
 export function createMaterials(tex) {
   const std = (o) => new MeshStandardMaterial({ vertexColors: true, ...o });
+  const grain = { value: 1 }; // repeats of the leather patch per ball radius
   return {
     satin: std({ roughness: 0.55, metalness: 0 }),
     gloss: std({ roughness: 0.22, metalness: 0 }),
@@ -16,7 +18,10 @@ export function createMaterials(tex) {
     rim: new MeshStandardMaterial({ color: '#d8480f', roughness: 0.3, metalness: 0.45 }),
     glass: new MeshStandardMaterial({ color: '#cfe4ea', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.19, envMapIntensity: 1.9, depthWrite: false }),
     walnut: new MeshStandardMaterial({ map: tex.walnut, roughness: 0.38, metalness: 0 }),
-    ball: new MeshStandardMaterial({ map: tex.ballAlbedo, normalMap: tex.ballNormal, roughnessMap: tex.ballOrm, aoMap: tex.ballOrm, roughness: 1, metalness: 0 }),
+    ball: createBallMaterial(tex.leather, grain),
+    // The part of a held ball that a hand covers, drawn as if seen through the hand.
+    heldBall: createBallMaterial(tex.leather, grain, { transparent: true, opacity: 0.55, depthFunc: GreaterDepth, depthWrite: false }),
+    grain,
     cord: new MeshStandardMaterial({ color: '#f3efe6', roughness: 0.92, metalness: 0 }),
   };
 }

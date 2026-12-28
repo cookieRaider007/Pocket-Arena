@@ -27,9 +27,10 @@ export const pages = {
         btn(652, 146, 580, 170, 'Arcade Rush', () => app.startMode('rush'), { tone: 'primary', size: 62, hint: stats.rushBest ? `60 seconds, best ${stats.rushBest}` : '60 seconds on the clock' }),
         text(48, 346, 800, 'Shooting style', { bold: true, color: '#f6efdf' }),
         { type: 'choice', x: 48, y: 396, w: 1184, h: 116, options: styles(app), get: () => app.shotMode, set: (v) => app.set('mode', v), size: 42 },
-        btn(48, 552, 380, 118, app.hoopOnly ? 'Move hoop' : 'Move arena', () => app.beginPlacement(), { hint: 'grab, turn, resize' }),
-        btn(450, 552, 380, 118, 'Recenter', () => app.recenter(), { hint: 'bring it in front of me' }),
-        btn(852, 552, 380, 118, 'Clear balls', () => app.clearBalls(), { hint: 'sweep the court' }),
+        btn(48, 552, 278, 118, app.hoopOnly ? 'Move hoop' : 'Move arena', () => app.beginPlacement(), { hint: 'grab, turn, resize' }),
+        btn(350, 552, 278, 118, 'Move ball', () => app.beginMoveBall(), { hint: app.inXR ? 'where the next one waits' : 'in mixed reality', disabled: !app.inXR }),
+        btn(652, 552, 278, 118, 'Recenter', () => app.recenter(), { hint: 'in front of me' }),
+        btn(954, 552, 278, 118, 'Clear balls', () => app.clearBalls(), { hint: 'sweep the court' }),
         btn(48, 702, 380, 118, 'Settings', () => app.openPage('ball'), { hint: 'size, palm hold, board only' }),
         btn(450, 702, 380, 118, 'Career', () => app.openPage('career')),
         app.inXR ? btn(852, 702, 380, 118, 'Exit mixed reality', () => app.exitXR()) : btn(852, 702, 380, 118, 'How to play', () => app.openPage('help')),
@@ -69,6 +70,19 @@ export const pages = {
         btn(48, 590, 580, 130, 'Play again', () => app.startMode('rush'), { tone: 'primary', size: 54 }),
         btn(652, 590, 580, 130, 'Free Play', () => app.startMode('free'), { size: 54 }),
         btn(48, 744, 1184, 90, 'Main menu', () => app.openPage('home')),
+      ],
+    };
+  },
+
+  moveball: (app) => {
+    const n = (...d) => () => app.nudgeBall(...d), row = (y, label, a, da, b, db) => [
+      text(48, y + 26, 300, label, { size: 40, color: '#f6efdf' }), btn(340, y, 220, 88, a, n(...da), { size: 44 }), btn(580, y, 220, 88, b, n(...db), { size: 44 })];
+    return {
+      title: 'Move ball', wide: true, widgets: [
+        text(48, 138, 1184, 'Pinch or squeeze where you want the ball. It comes to your hand, even from inside your desk, and stays where you let go.', { size: 36 }),
+        ...row(262, 'Height', '↓', [0, -0.04, 0], '↑', [0, 0.04, 0]), ...row(372, 'Side', '←', [-0.04, 0, 0], '→', [0.04, 0, 0]), ...row(482, 'Distance', 'Closer', [0, 0, -0.04], 'Away', [0, 0, 0.04]),
+        btn(48, 610, 752, 104, 'Put it back where it was', () => app.resetBallSpot(), { disabled: !app.store.placement.ballSpot }),
+        btn(48, 748, 1184, 100, 'Done', () => app.closeMenu(), { tone: 'primary', size: 48 }),
       ],
     };
   },
@@ -141,7 +155,7 @@ settingsPage('hands', (app, s, b) => [
   text(L, 690, 1184, 'The menu only opens with your left palm facing you, two quick pinches, and nothing in that hand.', { size: 32 }),
 ]);
 settingsPage('arena', (app, s, b) => [
-  ...(app.hoopOnly ? [text(L, 262, 1184, 'With board and ring only, the next ball floats in front of you.', { size: 36 })] : [text(L, 262, 500, 'Next ball', { color: '#f6efdf', size: 38 }),
+  ...(app.nearButton || app.store.placement.ballSpot ? [text(L, 262, 740, app.store.placement.ballSpot ? 'The next ball waits where you put it.' : 'The next ball floats within your reach.', { size: 36 }), btn(R + 200, 240, 380, 92, 'Move ball', () => app.beginMoveBall())] : [text(L, 262, 500, 'Next ball', { color: '#f6efdf', size: 38 }),
   { type: 'choice', x: L + 250, y: 246, w: 934, h: 86, options: [['cradle', 'On the dispenser'], ['float', 'Floating in front of me']], get: () => s.spawn, set: (v) => app.set('spawn', v) }]),
   slider(L, 370, W, 'Refill delay', ...b('respawn'), 0, 3, 0.1, (v) => `${v.toFixed(1)} s`), ...(app.hoopOnly ? [] : [toggle(R, 376, W, 'Balls can land on my table', ...b('onTable'))]),
   btn(L, 500, W, 110, app.hoopOnly ? 'Move hoop' : 'Move arena', () => app.beginPlacement()), btn(R, 500, W, 110, 'Clear balls', () => app.clearBalls()),

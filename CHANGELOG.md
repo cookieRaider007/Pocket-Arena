@@ -2,6 +2,13 @@
 
 Versions follow semantic versioning. Saves carry a schema number, and new settings are filled in so progress survives updates.
 
+## 0.2.1 (2026-12-28)
+
+- **Move ball** (main menu): pinch or squeeze where you want the next ball to wait. It comes to your hand even from inside your desk, stays where you let go, and is remembered. Buttons nudge it, or put it back.
+- The ball and the menu button wait higher than before, and above any desk the headset has detected.
+- Leaning forward no longer shifts the waiting ball. It follows only when you move to another seat.
+- New ball: classic orange-brown pebbled leather, eight panels, black seams, no lettering. Seams are drawn per pixel, so they stay sharp at real size. It uses 1.4 MB of texture memory instead of 8 MB.
+
 ## 0.2.0 (2026-12-28)
 
 - **One size for everything.** The size control now grows the ball, ring, net, board and court together. It runs from a 2 cm ball up to real size: a 24 cm ball and a 47 cm ring.

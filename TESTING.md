@@ -1,6 +1,6 @@
 # What has been tested
 
-**Version 0.2.0 has not been verified on a physical headset by its developer.** Everything below ran on a computer.
+**Version 0.2.1 has not been verified on a physical headset by its developer.** Everything below ran on a computer.
 
 ## Verified automatically
 
@@ -21,6 +21,7 @@
 - Palm hold and palm shot at mini and real size. Held balls always have a drawable pose. No assist above mini size.
 - Size from mini to real and back after re-entry, seated ring position, bounce on the room floor.
 - Board and ring only: placed 1.5 m away, resized, missed, menu button, timed game.
+- Move ball: rescued from below desk height, stays put through size changes, remembered, put back. Kept clear of a detected desk.
 - Quest browser identity: light preset, small textures, chosen preset kept after reload.
 - Arcade Rush from countdown to results. 900 shots of continuous play. A device with no optional features.
 - Desktop and phone modes.

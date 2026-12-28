@@ -44,16 +44,16 @@ export class App {
       const t = await loader.loadAsync(`${base}textures/${name}${SMALL && /^court_(albedo|normal)/.test(name) ? '_1k' : ''}.webp`);
       if (srgb) t.colorSpace = SRGBColorSpace;
       t.anisotropy = Math.min(8, app.renderer.capabilities.getMaxAnisotropy());
-      onProgress(0.1 + 0.6 * (++done / 7));
+      onProgress(0.1 + 0.6 * (++done / 5));
       return t;
     };
     const [physics, tex] = await Promise.all([
       PhysicsWorld.create(),
       (async () => {
-        const [courtAlbedo, courtNormal, courtOrm, ballAlbedo, ballNormal, ballOrm, walnut] = await Promise.all([
-          load('court_albedo', true), load('court_normal'), load('court_orm'), load('ball_albedo', true), load('ball_normal'), load('ball_orm'), load('walnut', true)]);
-        walnut.wrapS = walnut.wrapT = 1000; ballAlbedo.wrapS = ballNormal.wrapS = ballOrm.wrapS = 1000;
-        return { courtAlbedo, courtNormal, courtOrm, ballAlbedo, ballNormal, ballOrm, walnut };
+        const [courtAlbedo, courtNormal, courtOrm, leather, walnut] = await Promise.all([
+          load('court_albedo', true), load('court_normal'), load('court_orm'), load('leather'), load('walnut', true)]);
+        walnut.wrapS = walnut.wrapT = leather.wrapS = leather.wrapT = 1000;
+        return { courtAlbedo, courtNormal, courtOrm, leather, walnut };
       })(),
       Promise.all([500, 700].map((k) => document.fonts.load(`${k} 40px ${FONT}`))).catch(() => {}),
     ]);
@@ -175,7 +175,7 @@ export class App {
       this.inXR = true; this.paused = false; this.blurred = false; this.needPlace = 3; this.anchorReady = false;
       this.reduced = 0; this.slow = 0; this.settled = 2.5;
       document.body.classList.add('xr');
-      this.sim.resetAll(); this.stationHead = null;
+      this.sim.resetAll(); this.stationHead = null; this.spotRoom = null; this.ballDrag = null;
       this.placement.target.scale = this.placement.scale = Math.min(ARENA.maxScale, Math.max(ARENA.minScale, this.store.placement.scale || 1));
       this.startMode('free', true);
       this.applySettings();
@@ -258,7 +258,10 @@ export class App {
   beginPlacement() {
     for (const s of SIDES) { this.actors[s].cancel(); this.pads[s].cancel(); }
     this.placement.begin(); this.openPage('placement');
-    // Keep the controls to one side so the arena stays visible.
+    this.#panelAside();
+  }
+  /** Keep the controls to one side so the arena stays visible. */
+  #panelAside() {
     if (this.inXR) {
       w.subVectors(this.hoopOnly ? this.placement.ring(v) : this.placement.position, this.head).setY(0).normalize();
       const side = v.crossVectors(w, new Vector3(0, 1, 0)).multiplyScalar(-0.31 * this.side);
@@ -275,12 +278,12 @@ export class App {
 
   recenter() {
     if (!this.inXR) { Object.assign(this.desktop.orbit, { yaw: 0, pitch: 0.5, dist: 0.98 }); this.closeMenu(); return; }
-    this.placement.recenter(this.head, this.forward, { useSaved: false });
+    this.placement.recenter(this.head, this.forward, { useSaved: false }); this.stationHead = null; this.spotRoom = null;
     if (this.placement.active) return;
     this.placement.remember(this.head, this.forward); this.anchorDue = true; this.closeMenu();
   }
   resetArena() {
-    Object.assign(this.store.placement, { scale: 1, height: null, distance: 0.68, yaw: 0, ringDistance: null, ringHeight: null });
+    Object.assign(this.store.placement, { scale: 1, height: null, distance: 0.68, yaw: 0, ringDistance: null, ringHeight: null, ballSpot: null });
     this.placement.target.scale = 1;
     this.recenter(); this.applySettings();
   }
@@ -294,15 +297,15 @@ export class App {
     this.side = s.hand === 'left' ? -1 : 1;
     this.view.heldOpacity = { through: 0.55, solid: 1 }[s.heldBall] ?? 0;
     if (!this.guided) this.view.setLastThrow(null);
-    this.#applyStage(); if (key === undefined || key === 'arena' || key === 'hand' || key === 'size') this.stationHead = null;
+    this.#applyStage(); if (key === undefined || key === 'arena' || key === 'hand' || key === 'size' || key === 'ball') this.stationHead = null;
     const { scale } = this.placement; this.appliedScale = scale;
     physics.setGravity(this.gravity, scale); this.#roomFloor();
     this.audio.pitch = Math.max(1, scale) ** -0.2; this.toasts.fit = Math.max(1, scale) ** -0.35;
-    this.view.setScale(scale, this.near);
+    this.view.setScale(scale, this.nearButton);
     this.dev.mesh.scale.setScalar(Math.min(1, 1.4 / scale)); this.dev.mesh.position.x = -0.24 - 0.28 * Math.min(1, 1.4 / scale);
     physics.setDeskEnabled(!this.inXR || s.onTable);
     sim.configure({ side: this.side, spawn: this.near ? 'float' : this.shotMode === 'flick' ? 'tee' : s.spawn, respawnDelay: s.respawn, maxSpeed: this.speedLimit * 1.2 });
-    sim.slots.forEach((k, i) => { k.guarded = this.shotMode === 'flick' && i === 0; });
+    sim.slots.forEach((k, i) => { k.guarded = (this.shotMode === 'flick' && i === 0) || this.movingBall; });
     this.view.setSide(this.side); this.#placeButton(); this.view.tee.visible = this.shotMode === 'flick' && !this.near;
     this.view.shadow.visible = !this.inXR || s.onTable;
     this.view.uniforms.uDetail.value = s.reflections && this.reduced < 2 ? 1 : 0;
@@ -344,7 +347,8 @@ export class App {
 
   get hoopOnly() { return this.store.settings.arena === 'hoop' || this.placement.scale > ARENA.courtScale + 1e-6; }
   /** The arena is out of comfortable reach, or not there: balls and the menu button come to the player. */
-  get near() { return !!this.inXR && (this.hoopOnly || this.placement.scale > 1.4); }
+  get near() { return this.nearButton || (!!this.inXR && (this.movingBall || !!this.store.placement.ballSpot)); }
+  get nearButton() { return !!this.inXR && (this.hoopOnly || this.placement.scale > 1.4); }
 
   /** Whole arena, or the board and ring alone. Timed games keep the scoreboard, because it holds the clock. */
   #applyStage() {
@@ -361,27 +365,76 @@ export class App {
   }
 
   #placeButton() {
-    this.view.menuButton.visible = this.near ? !!this.stationHead : !this.hoopOnly; // the page has its own menu button
-    this.view.placeMenuButton(this.near && this.stationHead ? this.button : null);
+    this.view.menuButton.visible = this.nearButton ? !!this.stationHead : !this.hoopOnly; // the page has its own menu button
+    this.view.placeMenuButton(this.nearButton && this.stationHead ? this.button : null);
+  }
+
+  /** Seated player's frame: ahead towards the hoop, and right, both level. */
+  #facing() {
+    const ahead = new Vector3().subVectors(this.hoopOnly ? this.placement.ring(w) : this.placement.position, this.head).setY(0), far = ahead.length();
+    if (far < 0.05) ahead.copy(this.forward).setY(0);
+    ahead.normalize();
+    return { ahead, right: new Vector3(-ahead.z, 0, ahead.x), far };
+  }
+  /** A spot is { side, up, ahead } in metres from the eyes; side is positive towards the shooting hand. */
+  #spotToRoom({ side, up, ahead }, f = this.#facing()) {
+    return new Vector3().copy(this.head).addScaledVector(f.right, side * this.side).addScaledVector(f.ahead, ahead).setY(this.head.y + up);
+  }
+
+  /** Keep something of radius `r` from sinking into the desk. A spot the player chose only yields to a desk the headset can see. */
+  #aboveDesk(p, r, chosen) {
+    let top = this.placement.tableUnder(p, r, this.head.y);
+    const { height } = this.store.placement;
+    if (top === null && !chosen && this.store.settings.onTable && height !== null && height < this.head.y - 0.25) top = height;
+    if (top !== null) p.y = Math.max(p.y, top + r + 0.03);
+    return p;
   }
 
   /**
-   * With no deck, the next ball and the menu button float within reach of the player, wherever the
-   * hoop is. They stay put until the player or the hoop moves.
+   * The next ball and, without a deck, the menu button wait within reach of the player. They stay
+   * put in the room until the player moves away, the hoop moves, or the player moves the ball.
    */
   #stations() {
     if (!this.near || this.placement.active || this.needPlace) return;
     this.#roomFloor();
-    if (this.stationHead && this.stationHead.distanceTo(this.head) < 0.25) return;
+    if (this.stationHead && Math.hypot(this.stationHead.x - this.head.x, this.stationHead.z - this.head.z) < 0.45) return;
+    if (this.stationHead) this.spotRoom = null; // moved to another seat: bring the ball along
     this.stationHead = (this.stationHead ?? new Vector3()).copy(this.head);
-    const ahead = v.subVectors(this.hoopOnly ? this.placement.ring(w) : this.placement.position, this.head).setY(0), real = realness(this.placement.scale), far = ahead.length();
-    if (far < 0.05) ahead.copy(this.forward).setY(0);
-    ahead.normalize();
-    const reach = Math.min(0.42 + 0.1 * real, Math.max(0.26, far - (this.hoopOnly ? 0.1 : 0.26) * this.placement.scale));
-    const spot = (side, forward, down) => new Vector3(-ahead.z * side * this.side, -down, ahead.x * side * this.side).addScaledVector(ahead, forward).add(this.head).applyMatrix4(this.inverse);
-    const { x, y, z } = spot(0.13 + 0.14 * real, reach, 0.34 + 0.05 * real);
+    const f = this.#facing(), { scale } = this.placement, real = realness(scale), r = BALL.radius * scale, chosen = this.store.placement.ballSpot;
+    const reach = Math.min(0.42 + 0.1 * real, Math.max(0.26, f.far - (this.hoopOnly ? 0.1 : 0.26) * scale));
+    if (chosen) this.spotRoom ??= this.#spotToRoom(chosen, f);
+    const at = chosen ? v.copy(this.spotRoom) : this.#spotToRoom({ side: 0.13 + 0.14 * real, up: r - 0.3, ahead: reach }, f);
+    const { x, y, z } = this.#aboveDesk(at, r, !!chosen).applyMatrix4(this.inverse);
     this.sim.configure({ spawnAt: { x, y, z } });
-    this.button.copy(spot(-0.2, Math.min(reach, 0.42), 0.42)); this.#placeButton();
+    this.button.copy(this.#aboveDesk(this.#spotToRoom({ side: -0.2, up: -0.32, ahead: Math.min(reach, 0.42) }, f), 0.012, false).applyMatrix4(this.inverse));
+    this.#placeButton();
+  }
+
+  // Moving the ball: while its page is open, a pinch or squeeze anywhere brings the waiting ball to that hand.
+  get movingBall() { return this.pageId === 'moveball'; }
+  beginMoveBall() {
+    if (!this.inXR) return;
+    for (const s of SIDES) { this.actors[s].cancel(); this.pads[s].cancel(); }
+    this.openPage('moveball'); this.#panelAside(); this.applySettings('ball'); this.wasMovingBall = true;
+  }
+  /** @param {Vector3} p centre of the ball in the room */
+  putBall(p) {
+    const f = this.#facing(), d = new Vector3().subVectors(p, this.head);
+    if (d.length() > 1.2) d.setLength(1.2);
+    this.spotRoom = new Vector3().copy(this.head).add(d);
+    const first = !this.store.placement.ballSpot;
+    this.store.placement.ballSpot = { side: d.dot(f.right) * this.side, up: d.y, ahead: d.dot(f.ahead) };
+    if (first) this.applySettings('ball');
+    this.stationHead = null; this.#stations();
+  }
+  nudgeBall(side, up, ahead) {
+    const b = this.sim.slots[0], f = this.#facing();
+    if (b) this.putBall(new Vector3(b.x, b.y, b.z).applyMatrix4(this.view.root.matrixWorld).addScaledVector(f.right, side).addScaledVector(f.ahead, ahead).add(new Vector3(0, up, 0)));
+  }
+  resetBallSpot() { this.store.placement.ballSpot = null; this.spotRoom = null; this.applySettings('ball'); this.store.save(); }
+  #dragBall(side, on, pos) {
+    if (on) this.ballDrag = side; else if (this.ballDrag === side) this.ballDrag = null;
+    if (this.ballDrag === side) this.putBall(new Vector3().copy(pos).add(new Vector3(0, BALL.radius * this.placement.scale + 0.015, 0)));
   }
 
   pulseAll(k, ms) { for (const s of SIDES) if (this.pads[s].tracked) this.pads[s].pulse(k, ms); }
@@ -415,6 +468,7 @@ export class App {
     if (frame) this.#readXR(frame, dt); else this.#desktopFrame(dt);
     view.root.updateMatrixWorld(true);
     this.inverse.copy(view.root.matrixWorld).invert(); this.quatInv.copy(view.root.quaternion).invert();
+    if (this.wasMovingBall && !this.movingBall) { this.wasMovingBall = false; this.ballDrag = null; this.applySettings('ball'); this.store.save(); }
     if (frame) { this.#stations(); this.#xrInput(dt); }
     placement.update(dt);
     if (this.resized > 0 && (this.resized -= dt) <= 0 && !placement.active) { placement.remember(this.head, this.forward); this.anchorDue = true; }
@@ -507,8 +561,12 @@ export class App {
           const pinch = placement.grabs.has(side) ? hand.aperture < 0.035 : hand.aperture < 0.018 && !busyUI && hit === null && !placement.touch;
           this.#placeGrab(side, pinch && hand.stable > 0.05, hand.pinchPoint, yawOf(hand.basis));
         }
+        if (this.movingBall) {
+          const pinch = this.ballDrag === side ? hand.aperture < 0.035 : hand.aperture < 0.018 && !busyUI && hit === null;
+          this.#dragBall(side, pinch && hand.stable > 0.05, hand.pinchPoint);
+        }
         if (side === 'left') {
-          const busy = actor.holding || placement.grabs.size > 0 || busyUI;
+          const busy = actor.holding || this.ballDrag === side || placement.grabs.size > 0 || busyUI;
           if (this.gesture.update(this.time, dt, { tracked: true, palmFacing: facing, aperture: hand.indexAperture, busy })) this.toggleMenu();
         }
       } else if (side === 'left') this.gesture.update(this.time, dt, { tracked: false });
@@ -517,13 +575,14 @@ export class App {
         if (!busyUI && !pad.holding) { from = pad.origin; dir = pad.dir; hit = panel.point(`ray-${side}`, from, dir, pad.down(0)); }
         press = Math.max(press, this.#menuPoke(side, v.copy(pad.origin).applyMatrix4(this.inverse), dt, pad.holding));
         if (pad.pressed(5)) this.toggleMenu();
+        if (this.movingBall) this.#dragBall(side, pad.down(1), pad.origin);
         if (placement.active) {
           if (side === (s.hand === 'left' ? 'left' : 'right') && placement.updateTouch(pad.origin, dt)) this.audio.play('chime', { gain: 0.4 });
           this.#placeGrab(side, pad.down(1), pad.origin, yawOf(pad.quat));
           this.#sticks(side, pad, dt);
         }
       }
-      if (!hand.tracked && !pad.tracked) { placement.drop(side); panel.forget(`tip-${side}`); panel.forget(`ray-${side}`); }
+      if (!hand.tracked && !pad.tracked) { placement.drop(side); if (this.ballDrag === side) this.ballDrag = null; panel.forget(`tip-${side}`); panel.forget(`ray-${side}`); }
 
       const pointing = hit !== null && hit !== undefined;
       ray.g.visible = pointing;
@@ -531,7 +590,7 @@ export class App {
         ray.g.position.copy(from); ray.g.quaternion.setFromUnitVectors(w.set(0, 0, -1), dir);
         ray.beam.scale.z = hit; ray.dot.position.set(0, 0, -hit);
       }
-      const suppressed = busyUI || pointing || placement.active || this.blurred;
+      const suppressed = busyUI || pointing || placement.active || this.movingBall || this.blurred;
       if (hand.tracked || (actor.holding && !pad.tracked)) actor.update(this.time, dt, this.quatInv, { ...opts, suppressed, summon: side === s.hand && !facing && !panel.open, noSummon: facing || panel.open });
       if (pad.tracked || pad.holding) pad.update(this.time, dt, this.inverse, this.quatInv, { ...opts, suppressed });
       if (!hand.tracked && !pad.tracked) this.colliders.update(side, null);

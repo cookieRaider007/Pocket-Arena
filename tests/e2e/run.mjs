@@ -404,6 +404,30 @@ test('size: everything grows together to a real ball and hoop, and is remembered
   return `ring ${(r.ringAway).toFixed(2)} m away, ${(r.ringUp * 100).toFixed(0)} cm above the eyes, bounce ${r.bounced.toFixed(2)} m`;
 });
 
+test('move ball: rescue it from inside the desk, keep it there, remember it, put it back', async (p) => {
+  await enter(p);
+  const r = await p.evaluate(async () => {
+    const a = pocketArena, out = {}, at = () => { const s = a.sim.slots[0]; return rig.world(s); }, dist = (x, y) => Math.hypot(...x.map((c, i) => c - y[i]));
+    a.setSize(6.7); await rig.tick(90); out.bottom = at()[1] - 0.12 - a.head.y; const usual = at();
+    // A desk the headset can see, higher than the ball: the ball rises to sit clear of it.
+    const planes = [{ y: 0.95, minX: -1, maxX: 1, minZ: -1.2, maxZ: 0 }]; a.xr.readPlanes = () => planes; await rig.tick(50); a.setSize(6.6); await rig.tick(5); out.clear = at()[1] - 0.018 * 6.6 - 0.95; out.button = rig.world(a.view.menuButton.position)[1] - 0.95;
+    planes.length = 0; a.setSize(6.7); await rig.tick(50);
+    // Pretend it is stuck low, then pinch somewhere else.
+    a.putBall(a.head.clone().set(0.1, 0.6, -0.4)); await rig.tick(5); a.openMenu(); a.panel.widgets.find((w) => w.label === 'Move ball').press(); rig.away(); await rig.tick(20);
+    const spot = [0.3, 0.95, -0.3]; rig.hand('right', spot); await rig.tick(8); await rig.tick(8, (i) => rig.pinch('right', (i + 1) / 8)); await rig.tick(10); out.follows = dist(at(), [0.3, 1.09, -0.3]);
+    await rig.tick(12, (i) => rig.hand('right', [0.3 - 0.01 * (i + 1), 0.95, -0.3])); await rig.tick(5); await rig.tick(8, (i) => rig.pinch('right', 1 - (i + 1) / 8)); const put = at(); rig.away(); await rig.tick(20); out.stays = dist(at(), put);
+    const y = at()[1]; a.panel.widgets.find((w) => w.label === '↑').press(); await rig.tick(3); out.up = at()[1] - y; out.none = !a.actors.right.holding; a.closeMenu(); await rig.tick(60); const final = at();
+    out.shown = dist(rig.world(rig.ready().pos), final); a.setSize(4); await rig.tick(80); out.sizeKept = dist(at(), final); a.setSize(1); await rig.tick(80); out.mini = dist(at(), final); out.one = a.sim.slots.length; out.deck = a.view.menuButton.scale.x;
+    a.setSize(6.7); await rig.tick(80); out.final = final; out.usual = usual; return out;
+  });
+  ok(r.bottom > -0.31, `default sits too low ${JSON.stringify(r)}`); ok(r.clear > 0.02 && r.button > 0.02, `in the desk ${JSON.stringify(r)}`);
+  ok(r.follows < 0.05 && r.stays < 0.03 && Math.abs(r.up - 0.04) < 0.005 && r.none && r.shown < 0.01 && r.sizeKept < 0.01 && r.mini < 0.01 && r.one === 1 && r.deck === 1, JSON.stringify(r));
+  await p.evaluate(async () => { await pocketArena.exitXR(); await rig.tick(5); }); await p.waitForFunction(() => !document.getElementById('enter').disabled, null, { polling: 50 }); await enter(p);
+  const again = await p.evaluate(async () => { const a = pocketArena; await rig.tick(60); const w = rig.world(a.sim.slots[0]); a.resetBallSpot(); await rig.tick(60); return [w, rig.world(a.sim.slots[0])]; });
+  const d = (x, y) => Math.hypot(...x.map((c, i) => c - y[i]));
+  ok(d(again[0], r.final) < 0.05, `not remembered ${JSON.stringify([again, r])}`); ok(d(again[1], r.usual) < 0.05, `not put back ${JSON.stringify([again, r.usual])}`);
+});
+
 test('Quest browser starts light, and a chosen preset is kept', async (p) => {
   const r = await p.evaluate(() => { const a = pocketArena, s = a.store.settings; return { p: s.preset, k: a.view.floor.material.map.image.width, dpr: a.renderer.getPixelRatio(), ref: s.reflections }; });
   ok(r.p === 'performance' && r.k === 1024 && r.dpr === 1 && !r.ref, JSON.stringify(r));
