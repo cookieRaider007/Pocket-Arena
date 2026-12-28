@@ -29,6 +29,7 @@
     play: quat([0, -0.35, -0.9367], [0, 0.9367, -0.35]), // reaching forward, palm down
     palmToFace: quat([0, 1, 0], [0, 0, -1]),
     palmAway: quat([0, 1, 0], [0, 0, 1]),
+    palmUp: quat([0, 0.2588, -0.9659], [0, -0.9659, -0.2588]), // hand flat, palm to the ceiling
     up: quat([0, 0.6, -0.8], [0, 0.8, 0.6]),
   };
 
@@ -38,9 +39,11 @@
       const app = window.pocketArena, r = app?.renderer;
       const real = r?.render;
       if (r && !this.draw) r.render = () => {};
-      try { for (let i = 0; i < n; i++) { each?.(i, n); frame(1000 / 72); if (i % 6 === 5) await 0; } } finally { if (r) r.render = real; }
+      try { for (let i = 0; i < n; i++) { each?.(i, n); frame(1000 / 72); this.checkBalls(app); if (i % 6 === 5) await 0; } } finally { if (r) r.render = real; }
       await new Promise((f) => { setTimeout(f, 0); });
     },
+    /** Every ball in play must have a drawable pose: a bad rotation makes it vanish without any error. */
+    checkBalls(app) { for (const b of app?.sim.balls ?? []) if (b.state !== 'pool' && ![b.renderPos, b.renderQuat].every((o) => Object.values(o).every(Number.isFinite))) this.broken ??= `${b.state} ball has no valid pose`; },
     hand(side, pos, pose = 'play', anchor = 'grasp') { xrDevice.hands[side].setPin({ anchor, target: pos, wristRotation: POSE[pose] ?? pose }); },
     pinch(side, v) { xrDevice.hands[side].setPinchValueImmediate(v); },
     away() { this.hand('left', [-0.5, 0.7, 0.1]); this.hand('right', [0.5, 0.7, 0.1]); this.pinch('left', 0); this.pinch('right', 0); },

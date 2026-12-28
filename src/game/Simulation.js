@@ -1,5 +1,5 @@
 import { Emitter } from '../core/Emitter.js';
-import { ARENA, BALL, HOOP, BOARD, COURT, DISPENSER, FLICK_TEE, FLOAT_SPAWN, STANDS } from '../core/layout.js';
+import { ARENA, BALL, BALL_BASE, BALL_SIZE, HOOP, BOARD, COURT, DISPENSER, FLICK_TEE, FLOAT_SPAWN, STANDS, seat } from '../core/layout.js';
 import { STEP, G, BALL_FILTER } from '../physics/PhysicsWorld.js';
 import { NetSim } from '../physics/NetSim.js';
 import { ScoreState, updateScore } from '../physics/ScoreDetector.js';
@@ -32,6 +32,7 @@ export class Ball {
     this.blockedHands = 0; this.blockTimer = 0;
     this.restTime = 0; this.age = 0; this.rolling = 0; this.holder = null;
     this.serveFrom = null; this.serveT = 1;
+    this.sink = -0.6; this.reach = 1.15; // below and beyond these the ball is gone
   }
   get held() { return this.state === 'held'; }
 }
@@ -69,15 +70,45 @@ export class Simulation extends Emitter {
     const { side, spawn } = this.options;
     this.physics.setDispenserSide(side);
     const slots = [];
-    if (spawn === 'tee') slots.push({ ...FLICK_TEE });
-    else if (spawn === 'float') slots.push({ x: FLOAT_SPAWN.x * side, y: FLOAT_SPAWN.y, z: FLOAT_SPAWN.z, bob: true });
-    if (spawn !== 'float') {
-      for (const dx of DISPENSER.cradles) slots.push({ x: (DISPENSER.x + dx) * side, y: DISPENSER.cradleY + BALL.radius, z: DISPENSER.cradleZ });
+    const float = () => slots.push({ x: FLOAT_SPAWN.x * side, y: FLOAT_SPAWN.y, z: FLOAT_SPAWN.z, ...this.options.spawnAt, bob: true });
+    if (this.hoopOnly) float(); // nothing to stand a ball on
+    else if (spawn === 'tee') slots.push({ x: FLICK_TEE.x, y: FLICK_TEE.ringY + seat(FLICK_TEE.ringR), z: FLICK_TEE.z });
+    else if (spawn === 'float') float();
+    if (!this.hoopOnly && spawn !== 'float') {
+      // Bigger balls would touch on neighbouring cradles, so the middle one is left out.
+      const cradles = this.wideCradles ? DISPENSER.cradles.filter((dx) => dx) : DISPENSER.cradles;
+      for (const dx of cradles) slots.push({ x: (DISPENSER.x + dx) * side, y: DISPENSER.ringY + seat(DISPENSER.ringR), z: DISPENSER.cradleZ });
     }
     const same = slots.length === this.slots.length && slots.every((s, i) => s.x === this.slots[i].x && s.y === this.slots[i].y && s.z === this.slots[i].z);
     if (same) return;
+    if (slots.length === this.slots.length && slots.every((s, i) => s.x === this.slots[i].x && s.z === this.slots[i].z)) {
+      slots.forEach((s, i) => { this.slots[i].y = s.y; }); // only the ball size changed
+      return;
+    }
+    if (slots.length === 1 && this.slots.length === 1 && slots[0].bob && this.slots[0].bob) { Object.assign(this.slots[0], slots[0]); return; }
     for (const b of this.balls) if (b.state === 'parked') this.#pool(b);
     this.slots = slots.map((s) => ({ ...s, ball: null, timer: 0 }));
+  }
+
+  get hoopOnly() { return this.physics.hoopOnly; }
+
+  /** Play with the board and ring alone. Missed balls fall away and a new one floats up. */
+  setHoopOnly(on, scoreboard) {
+    const changed = on !== this.hoopOnly;
+    this.physics.setHoopOnly(on, scoreboard);
+    if (changed) { this.clearBalls(); this.configure({}); }
+  }
+
+  get wideCradles() { return BALL.radius > 0.0202; }
+
+  /** Resize every ball. Loose balls are cleared, because growing in place would throw them about. */
+  setBallSize(k) {
+    const r = BALL_BASE * Math.min(BALL_SIZE.max, Math.max(BALL_SIZE.min, k));
+    if (Math.abs(r - BALL.radius) < 1e-6) return;
+    this.clearBalls();
+    BALL.radius = r;
+    for (const b of this.balls) this.physics.resizeBall(b.collider);
+    this.configure({});
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -138,11 +169,17 @@ export class Simulation extends Emitter {
     this.net.reset();
   }
 
+  /** With no floor a ball vanishes below the hoop's base, or below the hand that threw it if that is lower. */
+  #bounds(b) {
+    b.sink = this.hoopOnly ? Math.min(0, b.pos.y - 0.3) : -0.6;
+    b.reach = this.hoopOnly ? Math.max(1.15, Math.hypot(b.pos.x, b.pos.z) + 0.8) : 1.15;
+  }
+
   /** Turn a parked ball into a free one, e.g. when a palm knocks it off its cradle. */
   wake(b) {
     if (b.state !== 'parked') return;
     if (b.slot) { b.slot.ball = null; b.slot.timer = this.options.respawnDelay; b.slot = null; }
-    b.state = 'live'; b.age = 0; b.restTime = 0;
+    b.state = 'live'; b.age = 0; b.restTime = 0; this.#bounds(b);
     b.body.setBodyType(this.physics.R.RigidBodyType.Dynamic, true);
     b.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     b.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
@@ -178,7 +215,7 @@ export class Simulation extends Emitter {
       copy(b.pos, b.target); copy(b.prev, b.target);
       b.body.setTranslation(b.target, true);
     }
-    b.state = 'live'; b.age = 0; b.restTime = 0; b.holder = null; b.target = null;
+    b.state = 'live'; b.age = 0; b.restTime = 0; b.holder = null; b.target = null; this.#bounds(b);
     const max = this.options.maxSpeed / this.physics.scale;
     const s = Math.hypot(vel.x, vel.y, vel.z);
     const k = s > max ? max / s : 1;
@@ -201,7 +238,7 @@ export class Simulation extends Emitter {
     const dunk = p.y > HOOP.center.y - BALL.radius && dist < HOOP.radius + BALL.radius;
     const isAttempt = dunk || (speed > 0.6 && toHoop > 0.15 && b.vel.y > -0.2);
     b.shot = {
-      kind: dunk ? 'dunk' : kind, dist, from: { ...p }, three: isBeyondArc(p), attempt: isAttempt,
+      kind: dunk ? 'dunk' : kind, dist, from: { ...p }, vel: { ...b.vel }, three: isBeyondArc(p), attempt: isAttempt,
       rim: 0, board: 0, floor: 0, resolved: false, t: this.time,
     };
     if (isAttempt) this.emit('shot', { ball: b, shot: b.shot });
@@ -316,11 +353,11 @@ export class Simulation extends Emitter {
       const bx = Math.max(Math.abs(s.x) - BOARD.width / 2, 0), by = Math.max(Math.abs(s.y - BOARD.centerY) - BOARD.height / 2, 0);
       const bz = Math.max(Math.abs(s.z - BOARD.centerZ) - BOARD.thickness / 2, 0);
       test(Math.hypot(bx, by, bz) - r, 'board');
-      if (Math.abs(s.x) < ARENA.width / 2 + r && Math.abs(s.z) < ARENA.depth / 2 + r && s.y > ARENA.floorY) {
+      if (!this.hoopOnly && Math.abs(s.x) < ARENA.width / 2 + r && Math.abs(s.z) < ARENA.depth / 2 + r && s.y > ARENA.floorY) {
         const inStand = Math.abs(s.x) > STANDS.x0 && s.z < STANDS.z1;
         test(s.y - ARENA.floorY - r, inStand ? 'stand' : 'floor');
       }
-      test(s.y - r, 'desk');
+      if (!this.hoopOnly) test(s.y - r, 'desk');
       for (const o of this.active) if (o !== b) test(Math.hypot(o.pos.x - s.x, o.pos.y - s.y, o.pos.z - s.z) - 2 * r, 'ball');
       if (this.handBodies) test(this.handBodies.distance(s) - r, 'hand');
     }
@@ -392,9 +429,9 @@ export class Simulation extends Emitter {
       const speed = Math.hypot(b.vel.x, b.vel.y, b.vel.z) * this.physics.scale;
       b.restTime = speed < 0.03 ? b.restTime + dt : 0;
       const p = b.pos;
-      const lost = !Number.isFinite(p.x + p.y + p.z) || p.y < -0.6 || Math.hypot(p.x, p.z) > 1.15;
-      const offCourt = p.y < ARENA.floorY;
-      const inStands = Math.abs(p.x) > COURT.floorHalfWidth;
+      const lost = !Number.isFinite(p.x + p.y + p.z) || (p.y < b.sink && b.vel.y <= 0) || Math.hypot(p.x, p.z) > b.reach;
+      const offCourt = !this.hoopOnly && p.y < ARENA.floorY;
+      const inStands = !this.hoopOnly && Math.abs(p.x) > COURT.floorHalfWidth;
       const stale = b.age > 14 || (b.restTime > 1.2 && (offCourt || inStands)) || b.restTime > 6 || (offCourt && b.age > 5);
       if (lost || stale) { this.#missed(b); this.#pool(b); }
     }

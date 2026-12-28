@@ -1,3 +1,4 @@
+import { BALL_SIZE, HOOP } from '../core/layout.js';
 import { PRESETS } from '../core/Store.js';
 
 const btn = (x, y, w, h, label, press, o = {}) => ({ type: 'button', x, y, w, h, label, press, ...o });
@@ -9,7 +10,7 @@ const close = (app) => btn(1130, 28, 102, 72, '✕', () => app.closeMenu(), { si
 const back = (app, to = 'home') => btn(1130, 28, 102, 72, '←', () => app.openPage(to), { size: 46 });
 
 const MODE_OPTIONS = [['natural', 'Natural', 'grab and throw'], ['flick', 'Finger flick', 'flick off the tee'], ['assisted', 'Assisted', 'pinch, aim, let go']];
-const TABS = [['shooting', 'Shooting'], ['hands', 'Hands'], ['arena', 'Arena'], ['sound', 'Sound'], ['graphics', 'Graphics']];
+const TABS = [['ball', 'Ball'], ['shooting', 'Shooting'], ['hands', 'Hands'], ['arena', 'Arena'], ['sound', 'Sound'], ['graphics', 'Graphics']];
 
 /** Every page is a function of app state, evaluated each frame and drawn only when it changes. */
 export const pages = {
@@ -22,11 +23,11 @@ export const pages = {
         btn(48, 146, 580, 170, 'Free Play', () => app.startMode('free'), { tone: 'primary', size: 62, hint: app.modeId === 'free' ? 'playing now, select to reset the score' : 'unlimited balls, no clock' }),
         btn(652, 146, 580, 170, 'Arcade Rush', () => app.startMode('rush'), { tone: 'primary', size: 62, hint: stats.rushBest ? `60 seconds, best ${stats.rushBest}` : '60 seconds on the clock' }),
         text(48, 346, 800, 'Shooting style', { bold: true, color: '#f6efdf' }),
-        { type: 'choice', x: 48, y: 396, w: 1184, h: 116, options: MODE_OPTIONS, get: () => s.mode, set: (v) => app.set('mode', v), size: 42 },
-        btn(48, 552, 380, 118, 'Move arena', () => app.beginPlacement(), { hint: 'grab, turn, resize' }),
+        { type: 'choice', x: 48, y: 396, w: 1184, h: 116, options: app.bigBall ? MODE_OPTIONS.slice(0, 2) : MODE_OPTIONS, get: () => app.shotMode, set: (v) => app.set('mode', v), size: 42 },
+        btn(48, 552, 380, 118, app.hoopOnly ? 'Move hoop' : 'Move arena', () => app.beginPlacement(), { hint: 'grab, turn, resize' }),
         btn(450, 552, 380, 118, 'Recenter', () => app.recenter(), { hint: 'bring it in front of me' }),
         btn(852, 552, 380, 118, 'Clear balls', () => app.clearBalls(), { hint: 'sweep the court' }),
-        btn(48, 702, 380, 118, 'Settings', () => app.openPage('shooting')),
+        btn(48, 702, 380, 118, 'Settings', () => app.openPage('ball'), { hint: 'ball, palm hold, board only' }),
         btn(450, 702, 380, 118, 'Career', () => app.openPage('career')),
         app.inXR ? btn(852, 702, 380, 118, 'Exit mixed reality', () => app.exitXR()) : btn(852, 702, 380, 118, 'How to play', () => app.openPage('help')),
       ],
@@ -35,7 +36,7 @@ export const pages = {
 
   help: (app) => ({
     title: 'How to play', widgets: [back(app),
-      text(48, 150, 1180, 'Hands: pinch a ball or grip it with your thumb and a finger, swing towards the hoop and open your fingers. The ball leaves with the speed your hand had.', { size: 38, color: '#dfe9ea' }),
+      text(48, 150, 1180, 'Hands: pinch or grip a ball, swing towards the hoop and open your fingers. For a palm shot, choose Palm in Settings, turn your open hand up, then push up and towards the hoop.', { size: 38, color: '#dfe9ea' }),
       text(48, 320, 1180, 'Finger flick: the ball waits on a brass tee. Flick it with your index finger. Hitting below the middle lofts the shot.', { size: 38, color: '#dfe9ea' }),
       text(48, 460, 1180, 'Controllers: squeeze to pick up and throw. Hold the trigger to aim with the guide line, let go to shoot.', { size: 38, color: '#dfe9ea' }),
       text(48, 600, 1180, 'Menu: turn your left palm to your face and pinch index and thumb twice, press the red button on the arena, or press B or Y.', { size: 38, color: '#dfe9ea' }),
@@ -76,17 +77,17 @@ export const pages = {
       btn(520, y, 160, 88, a, minus, { size: 50 }), btn(696, y, 160, 88, b, plus, { size: 50 }),
     ];
     return {
-      title: 'Move arena', subtitle: p.touch ? 'Hold a fingertip still on the table' : p.snapped ? 'On a surface' : '', wide: true, widgets: [
+      title: app.hoopOnly ? 'Move hoop' : 'Move arena', subtitle: p.touch ? 'Hold a fingertip still on the table' : p.snapped ? 'On a surface' : '', wide: true, widgets: [
         text(48, 138, 1184, 'Pinch or squeeze anywhere to move and turn it. Use both hands to resize.', { size: 36 }),
-        ...pair(212, 'Height', `${Math.round(p.target.position.y * 100)} cm`, n({ height: -0.01 }), n({ height: 0.01 }), '↓', '↑'),
+        ...pair(212, 'Height', `${Math.round((p.target.position.y + (app.hoopOnly ? HOOP.center.y * p.target.scale : 0)) * 100)} cm`, n({ height: -0.01 }), n({ height: 0.01 }), '↓', '↑'),
         ...pair(318, 'Distance', '', n({ distance: -0.03 }), n({ distance: 0.03 }), 'Closer', 'Away'),
         ...pair(424, 'Side', '', n({ side: -0.03 }), n({ side: 0.03 }), '←', '→'),
         ...pair(530, 'Turn', `${Math.round((((p.target.yaw * 180) / Math.PI) % 360 + 360) % 360)}°`, n({ yaw: 0.131 }), n({ yaw: -0.131 }), '↺', '↻'),
-        ...pair(636, 'Size', `${Math.round(p.target.scale * 70)} cm`, n({ scale: -0.05 }), n({ scale: 0.05 })),
-        btn(892, 212, 340, 150, 'Touch my desk', () => p.startTouch(), { size: 42, hint: 'sets the exact height', on: !!p.touch }),
+        ...pair(636, 'Size', `${Math.round(p.target.scale * (app.hoopOnly ? 25 : 70))} cm`, n({ scale: -0.05 }), n({ scale: 0.05 })),
+        ...(app.hoopOnly ? [text(892, 212, 340, 'Put the hoop anywhere: over your desk, or against a wall.', { size: 34 })] : [btn(892, 212, 340, 150, 'Touch my desk', () => p.startTouch(), { size: 42, hint: 'sets the exact height', on: !!p.touch })]),
         btn(892, 380, 340, 110, 'Recenter', () => app.recenter()),
-        btn(892, 508, 340, 110, 'Original size', () => { p.target.scale = 1; }),
-        { type: 'toggle', x: 892, y: 636, w: 340, h: 88, label: 'On a table', get: () => app.store.settings.onTable, set: (v) => app.set('onTable', v) },
+        btn(892, 508, 340, 110, 'Original size', () => app.nudge({ scale: 1 - p.target.scale })),
+        ...(app.hoopOnly ? [] : [{ type: 'toggle', x: 892, y: 636, w: 340, h: 88, label: 'On a table', get: () => app.store.settings.onTable, set: (v) => app.set('onTable', v) }]),
         btn(48, 762, 1184, 92, 'Done, lock in place', () => app.endPlacement(), { tone: 'primary', size: 48 }),
       ],
     };
@@ -105,10 +106,22 @@ function settingsPage(id, body) {
 }
 const L = 48, R = 652, W = 580;
 
+settingsPage('ball', (app, s, b) => [
+  slider(L, 252, 1184, 'Ball size', ...b('ballSize'), BALL_SIZE.min, BALL_SIZE.max, 0.05),
+  text(L, 366, 300, 'I play on', { color: '#f6efdf', size: 38 }),
+  { type: 'choice', x: L + 250, y: 346, w: 934, h: 96, options: [['full', 'Whole arena', 'court, stands, dispenser'], ['hoop', 'Board and ring only', 'no floor, put it anywhere']], get: () => s.arena, set: (v) => app.set('arena', v) },
+  text(L, 476, 300, 'How I hold it', { color: '#f6efdf', size: 38 }),
+  { type: 'choice', x: L + 250, y: 456, w: 934, h: 96, options: [['fingers', 'Fingertips', 'pinch, open to throw'], ['palm', 'Palm', 'rests on my open hand']], get: () => s.hold, set: (v) => app.set('hold', v) },
+  text(L, 586, 300, 'Ball behind my hand', { color: '#f6efdf', size: 34 }),
+  { type: 'choice', x: L + 250, y: 566, w: 934, h: 84, options: [['hidden', 'Hidden'], ['through', 'See through my hand'], ['solid', 'Fully visible']], get: () => s.heldBall, set: (v) => app.set('heldBall', v) },
+  ...(app.bigBall ? [] : [toggle(L, 660, 1184, 'Throw guide: path to the hoop, and where I missed', ...b('guide'))]),
+  text(L, 746, 1184, 'Palm: turn your open hand up and a ball comes to it. Push up and towards the hoop, and it leaves as your hand slows. Tip your hand over to drop it. Over 100%, every shot is your own: no aim help, no guide.', { size: 31 }),
+]);
 settingsPage('shooting', (app, s, b) => [
-  { type: 'choice', x: L, y: 256, w: 1184, h: 96, options: MODE_OPTIONS.map(([a, c]) => [a, c]), get: () => s.mode, set: (v) => app.set('mode', v) },
+  { type: 'choice', x: L, y: 256, w: 1184, h: 96, options: (app.bigBall ? MODE_OPTIONS.slice(0, 2) : MODE_OPTIONS).map(([a, c]) => [a, c]), get: () => app.shotMode, set: (v) => app.set('mode', v) },
   slider(L, 384, W, 'Throw strength', ...b('sensitivity'), 0.5, 2, 0.05), slider(R, 384, W, 'Speed limit', ...b('limit'), 2, 8, 0.25, (v) => `${v.toFixed(1)} m/s`),
-  slider(L, 496, W, 'Aim help, assisted', ...b('assist'), 0, 1, 0.05), slider(R, 496, W, 'Aim help, flick', ...b('flickAssist'), 0, 1, 0.05),
+  ...(app.bigBall ? [text(L, 510, 1184, 'The bigger ball has no aim help. Set the ball size to 100% to use assisted shooting.', { size: 34, color: '#e6b35c' })]
+    : [slider(L, 496, W, 'Aim help, assisted', ...b('assist'), 0, 1, 0.05), slider(R, 496, W, 'Aim help, flick', ...b('flickAssist'), 0, 1, 0.05)]),
   slider(L, 608, W, 'Gravity', ...b('gravity'), 4, 9.8, 0.1, (v) => (v > 9.75 ? 'Earth' : `${Math.round((v / 9.8) * 100)}% of Earth`)), toggle(R, 612, W, 'Show shot path', ...b('trajectory')),
   text(L, 730, 1184, 'Natural throws never bend towards the hoop. Lower gravity gives a miniature ball the hang time of a full-size shot.', { size: 32 }),
 ]);
@@ -122,10 +135,10 @@ settingsPage('hands', (app, s, b) => [
   text(L, 690, 1184, 'The menu only opens with your left palm facing you, two quick pinches, and nothing in that hand.', { size: 32 }),
 ]);
 settingsPage('arena', (app, s, b) => [
-  text(L, 262, 500, 'Next ball', { color: '#f6efdf', size: 38 }),
-  { type: 'choice', x: L + 250, y: 246, w: 934, h: 86, options: [['cradle', 'On the dispenser'], ['float', 'Floating in front of me']], get: () => s.spawn, set: (v) => app.set('spawn', v) },
-  slider(L, 370, W, 'Refill delay', ...b('respawn'), 0, 3, 0.1, (v) => `${v.toFixed(1)} s`), toggle(R, 376, W, 'Balls can land on my table', ...b('onTable')),
-  btn(L, 500, W, 110, 'Move arena', () => app.beginPlacement()), btn(R, 500, W, 110, 'Clear balls', () => app.clearBalls()),
+  ...(app.hoopOnly ? [text(L, 262, 1184, 'With board and ring only, the next ball floats in front of you.', { size: 36 })] : [text(L, 262, 500, 'Next ball', { color: '#f6efdf', size: 38 }),
+  { type: 'choice', x: L + 250, y: 246, w: 934, h: 86, options: [['cradle', 'On the dispenser'], ['float', 'Floating in front of me']], get: () => s.spawn, set: (v) => app.set('spawn', v) }]),
+  slider(L, 370, W, 'Refill delay', ...b('respawn'), 0, 3, 0.1, (v) => `${v.toFixed(1)} s`), ...(app.hoopOnly ? [] : [toggle(R, 376, W, 'Balls can land on my table', ...b('onTable'))]),
+  btn(L, 500, W, 110, app.hoopOnly ? 'Move hoop' : 'Move arena', () => app.beginPlacement()), btn(R, 500, W, 110, 'Clear balls', () => app.clearBalls()),
   btn(L, 640, W, 110, 'Reset arena position', () => app.resetArena()), btn(R, 640, W, 110, 'Restore default settings', () => app.resetSettings()),
 ]);
 settingsPage('sound', (app, s, b) => [

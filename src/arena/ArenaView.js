@@ -1,10 +1,10 @@
 import {
   BoxGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
+  GreaterDepth, PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, BALL, BOARD, COURT, DISPENSER, FLICK_TEE, HOOP, LED, MENU_BUTTON, SCOREBOARD, STANDS, SUPPORT } from '../core/layout.js';
+import { ARENA, BALL, BALL_BASE, BOARD, COURT, DISPENSER, FLICK_TEE, HOOP, LED, MENU_BUTTON, SCOREBOARD, STANDS, SUPPORT } from '../core/layout.js';
 import { Batch } from './geometry.js';
 import { PALETTE as C } from './materials.js';
 import { createBallUniforms, createFloor, createTableShadow, updateBallUniforms } from './Floor.js';
@@ -22,13 +22,15 @@ export class ArenaView {
     this.uniforms = createBallUniforms();
     this.floor = createFloor(tex, this.uniforms);
     this.shadow = createTableShadow(this.uniforms);
-    this.root.add(this.floor, this.shadow);
+    // `stage` is everything you can do without: board and ring only hides it as one group.
+    this.stage = new Group(); this.scoreGroup = new Group(); this.root.add(this.stage, this.scoreGroup);
+    this.stage.add(this.floor, this.shadow);
     this.led = new LedStrip();
     this.scoreboard = new ScoreboardFace();
 
     const b = new Batch();
     this.#foundation(b); this.#hoop(b); this.#stands(b); this.#boards(b);
-    b.build(this.root);
+    b.build(this.stage);
     this.#dispenser();
     this.#menuButton();
     this.net = new NetView(sim.net, mat.cord);
@@ -45,7 +47,7 @@ export class ArenaView {
     body.position.y = 0.005 + (F - 0.009) / 2; body.updateMatrix(); body.matrixAutoUpdate = false;
     const uv = body.geometry.attributes.uv, pos = body.geometry.attributes.position, n = body.geometry.attributes.normal;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (Math.abs(n.getX(i)) > 0.7 ? pos.getZ(i) : pos.getX(i)) * 1.6, pos.getY(i) * 12);
-    this.root.add(body);
+    this.stage.add(body);
     b.box(m.satin, '#0b0c0d', 0, 0.003, 0, W - 0.022, 0.006, D - 0.022, 0.001);
     b.box(m.metal, C.brass, 0, F - 0.0035, 0, W + 0.0012, 0.0014, D + 0.0012, 0.0005);
     b.box(m.satin, C.charcoal, 0, F - 0.0018, 0, W, 0.0026, D, 0.001);
@@ -56,10 +58,11 @@ export class ArenaView {
       b.box(m.metal, C.brass, k * COURT.floorHalfWidth, F, 0, 0.0012, 0.0012, D - 0.004, 0.0004);
     }
     const plate = new Mesh(new PlaneGeometry(0.13, 0.0125), new MeshStandardMaterial({ map: labelTexture('POCKET ARENA', { w: 1024, h: 98, size: 74, spacing: '18px' }), roughness: 0.35, metalness: 0.6 }));
-    plate.position.set(0, 0.016, D / 2 + 0.0005); this.root.add(plate);
+    plate.position.set(0, 0.016, D / 2 + 0.0005); this.stage.add(plate);
   }
 
-  #hoop(b) {
+  #hoop(stage) {
+    const b = new Batch(), score = new Batch(); // the hoop itself, and the scoreboard above it
     const m = this.mat, h = HOOP.center;
     const rim = new Mesh(new TorusGeometry(HOOP.radius, HOOP.tube, 14, 88), m.rim);
     rim.rotation.x = Math.PI / 2; rim.position.set(h.x, h.y, h.z); this.root.add(rim);
@@ -95,32 +98,33 @@ export class ArenaView {
     b.box(m.padding, C.ink, 0, y - ht / 2 - 0.0005, BOARD.centerZ, w + 0.004, 0.009, t + 0.004, 0.003, 3);
     for (const k of [-1, 1]) b.box(m.padding, C.ink, k * (w / 2 + 0.0003), y - ht / 2 + 0.013, BOARD.centerZ, 0.007, 0.034, t + 0.004, 0.003, 3);
 
+    b.build(this.root);
     // Support: padded base, mast, twin arms.
     const P = SUPPORT.pole, F = ARENA.floorY, B = SUPPORT.base;
-    b.box(m.padding, C.ink, 0, F + B.h / 2, B.z, B.w, B.h, B.d, 0.006, 4);
-    b.box(m.padding, '#0a2c36', 0, F + B.h * 0.5, B.z + B.d / 2, B.w * 0.985, 0.0006, 0.0008, 0.0003, 1);
-    b.box(m.padding, C.ink, P.x, F + 0.09, P.z, P.w + 0.009, 0.09, P.d + 0.004, 0.005, 4);
-    b.box(m.metal, '#3b4246', P.x, (F + P.top) / 2, P.z, P.w * 0.72, P.top - F, P.d * 0.72, 0.002);
+    stage.box(m.padding, C.ink, 0, F + B.h / 2, B.z, B.w, B.h, B.d, 0.006, 4);
+    stage.box(m.padding, '#0a2c36', 0, F + B.h * 0.5, B.z + B.d / 2, B.w * 0.985, 0.0006, 0.0008, 0.0003, 1);
+    stage.box(m.padding, C.ink, P.x, F + 0.09, P.z, P.w + 0.009, 0.09, P.d + 0.004, 0.005, 4);
+    stage.box(m.metal, '#3b4246', P.x, (F + P.top) / 2, P.z, P.w * 0.72, P.top - F, P.d * 0.72, 0.002);
     for (const k of [-1, 1]) {
-      b.rod(m.metal, '#59636a', [k * 0.006, P.top - 0.012, P.z], [k * w * 0.3, y + 0.03, BOARD.centerZ - 0.006], 0.003);
-      b.rod(m.metal, '#59636a', [k * 0.006, P.top - 0.07, P.z], [k * w * 0.3, y - 0.035, BOARD.centerZ - 0.006], 0.0024);
+      stage.rod(m.metal, '#59636a', [k * 0.006, P.top - 0.012, P.z], [k * w * 0.3, y + 0.03, BOARD.centerZ - 0.006], 0.003);
+      stage.rod(m.metal, '#59636a', [k * 0.006, P.top - 0.07, P.z], [k * w * 0.3, y - 0.035, BOARD.centerZ - 0.006], 0.0024);
     }
     const S = SCOREBOARD;
-    for (const k of [-1, 1]) b.rod(m.metal, '#59636a', [k * w * 0.3, y + ht / 2 - 0.01, BOARD.centerZ - 0.006], [k * w * 0.3, S.y - S.height / 2, S.z], 0.0024);
-    b.box(m.satin, '#101315', 0, S.y, S.z, S.width, S.height, S.depth, 0.004, 3);
-    b.box(m.metal, C.brass, 0, S.y + S.height / 2 + 0.0004, S.z, S.width - 0.012, 0.0016, S.depth - 0.006, 0.0006);
+    for (const k of [-1, 1]) score.rod(m.metal, '#59636a', [k * w * 0.3, y + ht / 2 - 0.01, BOARD.centerZ - 0.006], [k * w * 0.3, S.y - S.height / 2, S.z], 0.0024);
+    score.box(m.satin, '#101315', 0, S.y, S.z, S.width, S.height, S.depth, 0.004, 3);
+    score.box(m.metal, C.brass, 0, S.y + S.height / 2 + 0.0004, S.z, S.width - 0.012, 0.0016, S.depth - 0.006, 0.0006);
     const face = new Mesh(new PlaneGeometry(S.width - 0.01, S.height - 0.009), new MeshBasicMaterial({ map: this.scoreboard.texture, toneMapped: false }));
-    face.position.set(0, S.y, S.z + S.depth / 2 + 0.0004); this.root.add(face);
+    face.position.set(0, S.y, S.z + S.depth / 2 + 0.0004); this.scoreGroup.add(face); score.build(this.scoreGroup);
     const logo = new Mesh(new PlaneGeometry(0.052, 0.013), new MeshStandardMaterial({ map: labelTexture('PA', { w: 256, h: 64, bg: null, fg: C.cream, size: 62 }), transparent: true, roughness: 0.7 }));
-    logo.position.set(0, F + B.h * 0.7, B.z + B.d / 2 + 0.0006); this.root.add(logo);
+    logo.position.set(0, F + B.h * 0.7, B.z + B.d / 2 + 0.0006); this.stage.add(logo);
   }
 
   #stands(b) {
     const m = this.mat, S = STANDS, F = ARENA.floorY, len = S.z1 - S.z0, zc = (S.z0 + S.z1) / 2;
     const rowW = (S.x1 - S.x0) / S.rows, per = 15, pitch = len / per;
     const seat = mergeGeometries([
-      new RoundedBoxGeometry(0.0135, 0.0032, 0.0142, 2, 0.0014).translate(0.0005, 0.0062, 0),
-      new RoundedBoxGeometry(0.0028, 0.0125, 0.0142, 2, 0.0013).rotateZ(-0.16).translate(0.0082, 0.0122, 0),
+      new RoundedBoxGeometry(0.0135, 0.0032, 0.0142, 1, 0.0014).translate(0.0005, 0.0062, 0),
+      new RoundedBoxGeometry(0.0028, 0.0125, 0.0142, 1, 0.0013).rotateZ(-0.16).translate(0.0082, 0.0122, 0),
       new BoxGeometry(0.0025, 0.006, 0.003).toNonIndexed().translate(0.002, 0.003, 0),
     ]);
     const seats = new InstancedMesh(seat, new MeshStandardMaterial({ roughness: 0.42 }), 2 * S.rows * per);
@@ -145,7 +149,7 @@ export class ArenaView {
       b.rod(m.metal, C.brass, [xo, top, S.z0 + 0.002], [xo, top, S.z1 - 0.002], 0.0012, 8);
       b.rod(m.metal, C.brass, [xo, top - 0.01, S.z0 + 0.002], [xo, top - 0.01, S.z1 - 0.002], 0.0008, 8);
     }
-    seats.count = n; seats.computeBoundingSphere(); this.root.add(seats);
+    seats.count = n; seats.computeBoundingSphere(); this.stage.add(seats);
   }
 
   #boards(b) {
@@ -163,18 +167,20 @@ export class ArenaView {
       strip(0.161, k > 0 ? 0.33 : 0, (g) => g.translate(k * 0.135, F + L.h / 2, -0.212 + L.t / 2 + 0.0003));
     }
     this.ledMaterial = new MeshBasicMaterial({ map: this.led.texture, toneMapped: false });
-    this.root.add(new Mesh(mergeGeometries(parts), this.ledMaterial));
+    this.stage.add(new Mesh(mergeGeometries(parts), this.ledMaterial));
   }
 
   #dispenser() {
-    const g = new Group(), b = new Batch(), m = this.mat, D = DISPENSER, F = ARENA.floorY;
+    const g = new Group(), outer = new Batch(), b = outer, m = this.mat, D = DISPENSER, F = ARENA.floorY;
     // Built for the right side; the whole group mirrors for left-handed play.
     b.box(m.gloss, '#0d2329', D.x, F + 0.026, D.z, D.w, 0.052, D.d, 0.004, 3);
     b.box(m.gloss, '#0d2329', D.x, F + D.h - 0.004, D.z, D.w, 0.008, D.d, 0.003, 3);
     b.box(m.metal, C.brass, D.x, F + 0.0525, D.z, D.w - 0.004, 0.0012, D.d - 0.004, 0.0004);
     b.box(m.metal, C.brass, D.x, F + D.h - 0.0085, D.z, D.w - 0.004, 0.0012, D.d - 0.004, 0.0004);
     for (const x of [-1, 1]) for (const z of [-1, 1]) b.rod(m.metal, C.brass, [D.x + x * (D.w / 2 - 0.005), F + 0.05, D.z + z * (D.d / 2 - 0.005)], [D.x + x * (D.w / 2 - 0.005), F + D.h - 0.006, D.z + z * (D.d / 2 - 0.005)], 0.0014, 8);
+    const mid = new Batch();
     for (const dx of D.cradles) {
+      const b = dx ? outer : mid;
       b.ring(m.metal, C.brass, D.x + dx, D.cradleY + 0.0065, D.cradleZ, 0.0125, 0.0014, 8, 32);
       b.box(m.satin, '#15191c', D.x + dx, F + 0.0045, D.cradleZ, 0.031, 0.009, 0.034, 0.003, 3);
       b.rod(m.satin, '#0a0c0d', [D.x + dx, F + 0.006, D.cradleZ], [D.x + dx, D.cradleY + 0.0055, D.cradleZ], 0.0128, 24);
@@ -185,16 +191,17 @@ export class ArenaView {
       const c = new CylinderGeometry(0.0172, 0.0172, 0.0006, 28); c.rotateX(Math.PI / 2); c.translate(D.x + dx, F + 0.026, D.z + D.d / 2 + 0.0001); b.add(m.satin, c, '#020303');
     }
     b.build(g);
+    this.midCradle = new Group(); mid.build(this.midCradle); g.add(this.midCradle);
     const glass = new Mesh(new RoundedBoxGeometry(D.w - 0.006, D.h - 0.06, D.d - 0.006, 2, 0.003), m.glass);
     glass.position.set(D.x, F + 0.0725, D.z); glass.renderOrder = 3; g.add(glass);
-    this.dispenser = g; this.root.add(g);
+    this.dispenser = g; this.stage.add(g);
 
     const tee = new Batch(), T = FLICK_TEE, t = new Group();
     tee.ring(m.metal, C.brass, T.x, T.y - 0.0135, T.z, 0.0115, 0.0012, 8, 32);
     tee.rod(m.metal, C.brass, [T.x, F, T.z], [T.x, T.y - 0.022, T.z], 0.0016, 10);
     for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + 0.5; tee.rod(m.metal, C.brass, [T.x, T.y - 0.022, T.z], [T.x + Math.cos(a) * 0.0115, T.y - 0.0135, T.z + Math.sin(a) * 0.0115], 0.0009, 6); }
     tee.rod(m.satin, C.charcoal, [T.x, F, T.z], [T.x, F + 0.003, T.z], 0.016, 28);
-    tee.build(t); this.tee = t; this.root.add(t); t.visible = false;
+    tee.build(t); this.tee = t; this.stage.add(t); t.visible = false;
   }
 
   #menuButton() {
@@ -213,11 +220,19 @@ export class ArenaView {
   }
 
   #balls() {
-    const geo = new SphereGeometry(BALL.radius, 44, 30);
+    const geo = new SphereGeometry(BALL_BASE, 36, 24);
     this.ballMesh = new InstancedMesh(geo, this.mat.ball, this.sim.balls.length + 6);
     this.ballMesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.ballMesh.frustumCulled = false; this.ballMesh.matrixAutoUpdate = false;
     this.root.add(this.ballMesh);
+    // The part of a held ball that a hand covers, drawn as if seen through the hand.
+    const through = this.mat.ball.clone();
+    Object.assign(through, { transparent: true, opacity: 0.55, depthFunc: GreaterDepth, depthWrite: false });
+    this.heldMesh = new InstancedMesh(geo, through, 2);
+    this.heldMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    Object.assign(this.heldMesh, { frustumCulled: false, matrixAutoUpdate: false, renderOrder: 7, count: 0, visible: false });
+    this.root.add(this.heldMesh);
+    this.heldOpacity = 0.55;
   }
 
   #trajectory() {
@@ -225,7 +240,10 @@ export class ArenaView {
     this.arc.frustumCulled = false; this.arc.visible = false; this.arc.renderOrder = 6;
     this.halo = new Mesh(new RingGeometry(HOOP.radius + 0.004, HOOP.radius + 0.0065, 64).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#8ff0c4', transparent: true, opacity: 0.9, side: DoubleSide, depthWrite: false }));
     this.halo.position.set(HOOP.center.x, HOOP.center.y + 0.001, HOOP.center.z); this.halo.visible = false; this.halo.renderOrder = 6;
-    this.root.add(this.arc, this.halo);
+    // Where the last miss went, to compare with the suggested path.
+    this.lastArc = new InstancedMesh(this.arc.geometry, new MeshBasicMaterial({ color: '#ff8a4c', transparent: true, opacity: 0.6, depthWrite: false }), TRAIL);
+    this.lastArc.frustumCulled = false; this.lastArc.visible = false; this.lastArc.renderOrder = 6;
+    this.root.add(this.arc, this.halo, this.lastArc);
   }
 
   /** @param {Float32Array|null} pts arena-local points */
@@ -233,44 +251,72 @@ export class ArenaView {
     this.arc.visible = !!pts && count > 0;
     this.halo.visible = !!pts && onTarget;
     if (!this.arc.visible) return;
+    this.#dots(this.arc, pts, count, 0.0026);
+    this.arc.material.color.set(onTarget ? '#8ff0c4' : '#fff3df');
+  }
+
+  setLastThrow(pts, count = 0) {
+    this.lastArc.visible = !!pts && count > 0;
+    if (this.lastArc.visible) this.#dots(this.lastArc, pts, count, 0.0019);
+  }
+
+  #dots(mesh, pts, count, size) {
     const n = Math.min(TRAIL, count);
     for (let i = 0; i < n; i++) {
-      const r = 0.0026 * (1 - (i / TRAIL) * 0.55);
+      const r = size * (1 - (i / TRAIL) * 0.55);
       m4.makeScale(r, r, r).setPosition(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]);
-      this.arc.setMatrixAt(i, m4);
+      mesh.setMatrixAt(i, m4);
     }
-    this.arc.count = n; this.arc.instanceMatrix.needsUpdate = true;
-    this.arc.material.color.set(onTarget ? '#8ff0c4' : '#fff3df');
+    mesh.count = n; mesh.instanceMatrix.needsUpdate = true;
   }
 
   setSide(side) {
     this.dispenser.scale.x = side; this.side = side;
-    this.menuButton.position.x = MENU_BUTTON.x * side;
     this.#fillWindow();
+  }
+
+  /** @param {boolean} scoreboard keep the scoreboard over a hoop that stands alone, for timed games */
+  setHoopOnly(on, scoreboard) { this.stage.visible = !on; this.scoreGroup.visible = !on || scoreboard; }
+
+  /** On the deck, or at `at` (arena-local) when there is no deck. */
+  placeMenuButton(at) {
+    const B = MENU_BUTTON;
+    if (at) this.menuButton.position.set(at.x, at.y, at.z); else this.menuButton.position.set(B.x * this.side, B.y, B.z);
   }
 
   /** Decorative balls behind the dispenser glass, drawn with the live ones. */
   #fillWindow() {
-    const D = DISPENSER, F = ARENA.floorY, base = this.sim.balls.length, k = this.side ?? 1;
+    const D = DISPENSER, F = ARENA.floorY, k = this.side ?? 1;
     const spots = [[-0.034, 0.072, 0], [0.004, 0.072, 0.001], [0.038, 0.072, -0.001]];
-    spots.forEach(([x, y, z], i) => {
+    this.window = spots.map(([x, y, z], i) => {
       q.setFromAxisAngle(p.set(0.4, 0.8, 0.2).normalize(), i * 1.9 + 0.7);
-      this.ballMesh.setMatrixAt(base + i, m4.compose(p.set(k * (D.x + x), F + y, D.z + z), q, s.set(1, 1, 1)));
+      return new Matrix4().compose(p.set(k * (D.x + x), F + y, D.z + z), q, s.set(1, 1, 1));
     });
-    this.ballMesh.count = base + spots.length;
   }
 
   flash(strength = 1) { this.rimFlash = Math.max(this.rimFlash, strength); }
 
   update(dt, arenaInverse, menuPress) {
     const { sim } = this;
-    sim.balls.forEach((b, i) => {
-      if (b.state === 'pool') m4.makeScale(0, 0, 0);
-      else m4.compose(p.copy(b.renderPos), q.copy(b.renderQuat), s.set(1, 1, 1));
-      this.ballMesh.setMatrixAt(i, m4);
-    });
+    let held = 0, n = 0; // only balls in play are sent to the GPU
+    const size = BALL.radius / BALL_BASE;
+    for (const b of sim.balls) {
+      if (b.state === 'pool') continue;
+      // A big ball leaves the dispenser at the size of its outlet and swells to full size.
+      let k = b.state === 'parked' ? Math.min(size, 0.95 + Math.max(0, b.serveT - 0.25) * 1.2) : size;
+      if (sim.hoopOnly) k *= b.state === 'parked' ? Math.max(0.05, b.serveT) : b.state === 'live' && b.vel.y < 0 ? Math.min(1, Math.max(0.02, (b.renderPos.y - b.sink) / 0.1)) : 1;
+      m4.compose(p.copy(b.renderPos), q.copy(b.renderQuat), s.set(k, k, k));
+      if (b.held && this.heldOpacity > 0 && held < 2) this.heldMesh.setMatrixAt(held++, m4);
+      this.ballMesh.setMatrixAt(n++, m4);
+    }
+    if (this.stage.visible) for (const w of this.window) this.ballMesh.setMatrixAt(n++, w);
+    this.ballMesh.count = n;
     this.ballMesh.instanceMatrix.needsUpdate = true;
-    updateBallUniforms(this.uniforms, sim, arenaInverse);
+    this.heldMesh.count = held; this.heldMesh.visible = held > 0;
+    this.heldMesh.material.opacity = this.heldOpacity;
+    if (held) this.heldMesh.instanceMatrix.needsUpdate = true;
+    this.midCradle.visible = !sim.wideCradles;
+    if (this.stage.visible) updateBallUniforms(this.uniforms, sim, arenaInverse);
     this.net.update();
     this.led.update(dt);
     this.rimFlash = Math.max(0, this.rimFlash - dt * 1.8);

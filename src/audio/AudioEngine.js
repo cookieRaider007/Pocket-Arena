@@ -1,3 +1,4 @@
+import { HEADSET } from '../core/device.js';
 import { synthesise } from './synth.js';
 
 const VOICES = 16;
@@ -33,7 +34,7 @@ export class AudioEngine {
     this.data = null;
     for (let i = 0; i < VOICES; i++) {
       const pan = ctx.createPanner();
-      pan.panningModel = i < 8 ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 0.5; pan.rolloffFactor = 0.8;
+      pan.panningModel = i < 8 && !HEADSET ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 0.5; pan.rolloffFactor = 0.8;
       const gain = ctx.createGain(); gain.connect(pan);
       this.voices.push({ pan, gain, src: null });
     }
@@ -77,6 +78,8 @@ export class AudioEngine {
     src.buffer = this.buffers[name]; src.playbackRate.value = rate;
     v.gain.gain.setValueAtTime(Math.min(1.4, gain), t);
     src.connect(v.gain); src.start(); v.src = src;
+    // A silent voice still costs audio time while it is connected.
+    src.onended = () => { if (v.src === src) { v.src = null; v.gain.disconnect(); v.pan.disconnect(); } };
   }
 
   roll(level, pos) {

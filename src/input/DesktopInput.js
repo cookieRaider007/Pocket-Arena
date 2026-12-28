@@ -50,7 +50,7 @@ export class DesktopInput {
     if (app.placement.active) return;
     // The arena is unscaled and unrotated outside XR, so world and arena space match.
     const o = this.ray.ray, M = MENU_BUTTON;
-    if (o.distanceToPoint(v.set(app.view.menuButton.position.x, M.y, M.z)) < M.r + 0.005) { app.toggleMenu(); this.kind = 'ui'; return; }
+    if (o.distanceToPoint(v.copy(app.view.menuButton.position)) < M.r + 0.005 && app.view.menuButton.visible) { app.toggleMenu(); this.kind = 'ui'; return; }
     if (e.button !== 0 || app.paused) return;
     let best = null, near = BALL.radius * (e.pointerType === 'touch' ? 2.2 : 1.45);
     for (const b of app.sim.balls) {
@@ -58,7 +58,7 @@ export class DesktopInput {
       const d = o.distanceToPoint(v.copy(b.pos));
       if (d < near) { near = d; best = b; }
     }
-    const mode = app.store.settings.mode;
+    const mode = app.shotMode;
     if (mode === 'flick') { this.kind = 'flick'; this.tip = null; return; }
     if (!best) return;
     app.sim.grab(best, this, G.HAND_R);
@@ -88,7 +88,7 @@ export class DesktopInput {
 
   #flick(t) {
     this.camera.getWorldDirection(fwd);
-    this.plane.setFromNormalAndCoplanarPoint(fwd, v.set(FLICK_TEE.x, FLICK_TEE.y, FLICK_TEE.z));
+    this.plane.setFromNormalAndCoplanarPoint(fwd, v.copy(this.app.sim.slots[0] ?? FLICK_TEE));
     if (!this.ray.ray.intersectPlane(this.plane, w)) return;
     const { sim, store } = this.app, prev = this.tip;
     this.tip = { p: w.clone(), t };
@@ -105,7 +105,7 @@ export class DesktopInput {
     const vel = right.clone().multiplyScalar(vx).addScaledVector(fwd, vy);
     const tip = { x: b.pos.x - fwd.x * 0.02, y: b.pos.y - 0.004, z: b.pos.z - fwd.z * 0.02 };
     const { flickAssist, sensitivity } = store.settings;
-    const shot = flickLaunch(b.pos, tip, vel, { g: sim.physics.g, scale: 1, assist: flickAssist, sensitivity: sensitivity * 0.8 });
+    const shot = flickLaunch(b.pos, tip, vel, { g: sim.physics.g, scale: 1, assist: this.app.bigBall ? 0 : flickAssist, sensitivity: sensitivity * 0.8 });
     if (shot) { b.blockedHands = 0; sim.release(b, shot.vel, shot.ang, 'flick'); this.app.audio.play('grab', { gain: 0.6 }); this.kind = 'done'; }
   }
 

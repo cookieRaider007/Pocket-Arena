@@ -5,11 +5,14 @@ import { BALL_FILTER } from '../physics/PhysicsWorld.js';
 import { segDistance } from '../physics/HandColliders.js';
 import { AssistedAim } from '../shooting/AssistedAim.js';
 import { flickLaunch } from '../shooting/FingerFlick.js';
+import { PalmShot, helpShot } from '../shooting/PalmShot.js';
 import { ReleaseEstimator } from './ReleaseEstimator.js';
 import { BONES, J } from './HandModel.js';
 
 const v = new Vector3(), w = new Vector3(), c = new Vector3();
+const n = new Vector3();
 const q = new Quaternion(), w4 = new Quaternion();
+const PALM = { gap: 0.014, forward: 0.018 }; // metres from the bones to the skin, and from mid-palm towards the fingers
 
 /** Ball handling for one tracked hand. Distances in this file are real metres divided by `u`. */
 export class HandInteractor {
@@ -25,13 +28,14 @@ export class HandInteractor {
     this.blend = 1; this.offset = new Vector3(); this.grip = new Vector3(); this.aimAt = null;
     this.tipPrev = new Vector3(); this.tipVel = new Vector3(); this.tipOk = false;
     this.segments = BONES.map(() => ({ a: null, b: null }));
+    this.palmed = false; this.palmShot = new PalmShot(); this.upFor = 0; this.downFor = 0; this.takeTime = 0.09;
     this.onEvent = () => {};
   }
 
   get holding() { return !!this.ball; }
 
   /**
-   * @param {{mode, assist, flickAssist, sensitivity, limit, gripEase, suppressed}} o
+   * @param {{mode, assist, flickAssist, sensitivity, limit, gripEase, hold, summon, suppressed}} o
    */
   update(t, dt, arenaQuatInv, o) {
     const { hand, sim } = this;
@@ -60,11 +64,32 @@ export class HandInteractor {
     this.wasPinched = pinched;
     this.#trackTip(dt);
 
-    if (this.ball) this.#hold(t, dt, u, arenaQuatInv, o);
-    else if (this.cool <= 0 && hand.stable > 0.06 && !o.suppressed) {
+    if (this.ball) {
+      if (this.palmed) this.#holdPalm(t, dt, u, arenaQuatInv, o); else this.#hold(t, dt, u, arenaQuatInv, o);
+    } else if (this.cool <= 0 && hand.stable > 0.06 && !o.suppressed) {
       if (o.mode === 'flick' && this.#flick(dt, u, o)) return;
+      if (o.hold === 'palm' && this.#summon(t, dt, u, arenaQuatInv, o)) return;
       this.#tryGrab(t, u, pinchStart, arenaQuatInv, o);
-    }
+    } else this.upFor = 0;
+  }
+
+  /** Palm hold: turn an open, empty palm upwards and a ready ball comes to it. */
+  #summon(t, dt, u, arenaQuatInv, o) {
+    const { hand } = this;
+    const speed = hand.world[J.middleMCP].distanceTo(hand.prevWorld[J.middleMCP]) / Math.max(dt, 1e-3);
+    this.upFor = o.summon && hand.palmNormal.y > 0.75 && this.#openness() > 1.1 && speed < 0.4 ? this.upFor + dt : 0;
+    if (this.upFor < 0.3) return false;
+    const b = this.sim.slots.find((s) => s.ball && s.ball.serveT >= 1)?.ball;
+    if (!b) return false;
+    this.upFor = 0;
+    this.#take(b, t, u, arenaQuatInv, o, 0.24);
+    return true;
+  }
+
+  /** Middle fingertip to mid-palm, in palm lengths: about 1.4 for a flat hand, under 1 for a fist. */
+  #openness() {
+    const { world, palm } = this.hand;
+    return world[J.middleTip].distanceTo(palm) / Math.max(0.05, world[J.middleMCP].distanceTo(world[J.wrist]));
   }
 
   #trackTip(dt) {
@@ -83,9 +108,18 @@ export class HandInteractor {
     const { hand, sim } = this;
     const thumb = hand.local[J.thumbTip];
     let best = null, bestD = Infinity;
+    const palm = o.hold === 'palm';
+    if (palm) { this.#handQuat(arenaQuatInv, q); this.#palmTarget(u, q, c); }
     for (const b of sim.balls) {
       if (b.state === 'pool' || (b.held && b.holder === this) || (b.state === 'parked' && b.serveT < 0.6)) continue;
       if (b.blockedHands & this.bit && b.blockTimer > 0) continue;
+      if (palm) {
+        // The ball is already where it would sit: scooped from below, or held by closing fingers.
+        // The other hand may steady a ball without stealing it, so taking it over needs a pinch.
+        if (b.held && !pinchStart) continue;
+        const gap = c.distanceTo(b.pos);
+        if (gap < 0.03 * u && (hand.palmNormal.y > 0.3 || this.#openness() < 1.1) && gap < bestD) { best = b; bestD = gap; }
+      }
       const pinchD = hand.pinchLocal.distanceTo(b.pos);
       if (pinchD > BALL.radius + 0.05 * u) continue;
       let take = pinchStart && pinchD < BALL.radius + 0.022 * u;
@@ -110,20 +144,22 @@ export class HandInteractor {
     if (best) this.#take(best, t, u, arenaQuatInv, o);
   }
 
-  #take(b, t, u, arenaQuatInv, o) {
+  #take(b, t, u, arenaQuatInv, o, takeTime = 0.09) {
     const transfer = b.held;
     if (!this.sim.grab(b, this, this.bit)) return;
     this.ball = b;
     this.heldFor = 0;
     this.minAperture = this.hand.aperture;
     this.est.reset();
-    this.#target(u, c);
+    this.takeTime = takeTime;
+    this.palmed = o.hold === 'palm'; this.palmShot.reset(); this.downFor = 0;
+    this.#handQuat(arenaQuatInv, q);
+    if (this.palmed) this.#palmTarget(u, q, c); else this.#target(u, c);
     this.offset.copy(b.pos).sub(c);
     this.blend = 0;
-    this.#handQuat(arenaQuatInv, q);
-    this.rel.copy(q).invert().multiply(b.quat);
+    this.rel.copy(q).invert().multiply(w4.copy(b.quat));
     this.pos.copy(b.pos); this.quat.copy(b.quat);
-    if (o.mode === 'assisted') this.aim.begin(this.#aimDir(arenaQuatInv), { relative: true });
+    if (o.mode === 'assisted' && !this.palmed) this.aim.begin(this.#aimDir(arenaQuatInv), { relative: true });
     this.onEvent('grab', { ball: b, side: this.hand.side, transfer });
   }
 
@@ -134,6 +170,13 @@ export class HandInteractor {
     const reach = Math.sqrt(Math.max(0, (BALL.radius + 0.004 * u) ** 2 - half * half));
     v.subVectors(hand.pinchLocal, hand.local[J.indexMCP]).normalize();
     return out.copy(hand.pinchLocal).addScaledVector(v, reach * 0.8);
+  }
+
+  /** Where a ball rests on the open hand: on the upper palm, against the base of the fingers. */
+  #palmTarget(u, basis, out) {
+    const L = this.hand.local;
+    v.set(0, -(BALL.radius + PALM.gap * u), -PALM.forward * u).applyQuaternion(basis);
+    return out.copy(L[J.wrist]).add(L[J.middleMCP]).multiplyScalar(0.5).add(v);
   }
 
   #handQuat(arenaQuatInv, out) { return out.copy(arenaQuatInv).multiply(this.hand.basis); }
@@ -195,16 +238,51 @@ export class HandInteractor {
     this.#release(r.vel, r.ang, 'natural');
   }
 
+  /**
+   * The ball sits on the hand and moves rigidly with it, so the wrist snap adds its speed too.
+   * It leaves when a push towards the hoop starts to slow, or falls when the hand is tipped over.
+   */
+  #holdPalm(t, dt, u, arenaQuatInv, o) {
+    const { hand, sim, ball } = this;
+    this.heldFor += dt;
+    this.blend = Math.min(1, this.blend + dt / this.takeTime);
+    this.#handQuat(arenaQuatInv, q);
+    this.#palmTarget(u, q, c);
+    const e = 1 - this.blend * this.blend * (3 - 2 * this.blend);
+    this.pos.copy(c).addScaledVector(this.offset, e);
+    this.quat.copy(q).multiply(this.rel);
+    sim.moveHeld(ball, this.pos, this.quat);
+    if (hand.jumped) { this.est.reset(); this.palmShot.reset(); return; }
+    this.est.push(t, c, q, hand.stable > 0.03);
+    n.set(0, -1, 0).applyQuaternion(q);
+    const scale = sim.physics.scale;
+    const shot = this.palmShot.update(t, dt, c, n, { g: sim.physics.g, scale, sensitivity: o.sensitivity });
+    if (o.suppressed || hand.stable < 0.05 || this.heldFor < this.takeTime + 0.1) return;
+
+    if (shot) {
+      const r = this.est.estimate({ spike: 9 * u, deadzone: 0.14 * u, lag: shot.lag, width: 0.02 });
+      if (!r.used) return;
+      r.vel.multiplyScalar(o.sensitivity);
+      if (o.mode === 'assisted') helpShot(r.vel, this.pos, o.assist, sim.physics.g);
+      if (r.vel.length() > o.limit * u) r.vel.setLength(o.limit * u);
+      this.#release(r.vel, backspin(r.vel, 8 + Math.min(1, (r.speed * scale) / 2) * 14), 'palm');
+      return;
+    }
+    const tipped = n.y < -0.5 && this.#openness() > 1.15 && this.palmShot.v.length() * scale < 0.6;
+    this.downFor = tipped ? this.downFor + dt : 0;
+    if (this.downFor > 0.2) this.#drop();
+  }
+
   #release(vel, ang, kind) {
     const b = this.ball;
     this.sim.release(b, vel, ang, kind);
     this.#forget();
-    this.cool = 0.2;
+    this.cool = 0.2; this.upFor = 0;
     this.onEvent('release', { ball: b, side: this.hand.side });
   }
 
   #drop() { this.#release({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, 'drop'); }
-  #forget() { this.ball = null; this.aimAt = null; this.aim.end(); this.est.reset(); }
+  #forget() { this.ball = null; this.palmed = false; this.aimAt = null; this.aim.end(); this.est.reset(); }
 
   cancel() { if (this.ball) this.#drop(); }
 

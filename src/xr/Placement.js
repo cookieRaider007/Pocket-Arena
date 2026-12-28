@@ -1,7 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
-import { ARENA } from '../core/layout.js';
+import { ARENA, HOOP } from '../core/layout.js';
 
 const UP = new Vector3(0, 1, 0), a = new Vector3(), b = new Vector3();
+const FAR = 3; // metres from the player
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 
@@ -15,6 +16,7 @@ export class Placement {
     this.position = new Vector3(0, 0, 0); this.yaw = 0; this.scale = clamp(saved.scale || 1, ARENA.minScale, ARENA.maxScale);
     this.target = { position: new Vector3(), yaw: 0, scale: this.scale };
     this.grabs = new Map(); this.active = false; this.snapped = false; this.touch = null;
+    this.hoopOnly = false; // then nothing rests on a table, and the ring is what stays put when resizing
     this.planes = []; // world heights of detected horizontal surfaces: { y, minX, maxX, minZ, maxZ }
     this.apply(true);
   }
@@ -24,7 +26,7 @@ export class Placement {
     const f = a.copy(forward).setY(0);
     if (f.lengthSq() < 1e-4) f.set(0, 0, -1);
     f.normalize();
-    const d = clamp(useSaved ? this.saved.distance : 0.68, 0.35, 1.2);
+    const d = clamp(useSaved ? this.saved.distance : 0.68, 0.35, FAR);
     const t = this.target;
     t.yaw = Math.atan2(-f.x, -f.z) + (useSaved ? this.saved.yaw : 0);
     t.position.copy(head).addScaledVector(f, d);
@@ -43,7 +45,7 @@ export class Placement {
   /** Save the pose relative to the player, because floor coordinates change between sessions. */
   remember(head, forward) {
     a.subVectors(this.position, head).setY(0);
-    this.saved.distance = clamp(a.length(), 0.35, 1.2);
+    this.saved.distance = clamp(a.length(), 0.35, FAR);
     const facing = Math.atan2(-forward.x, -forward.z);
     this.saved.yaw = clamp(wrap(this.yaw - facing), -0.7, 0.7);
     this.saved.height = this.position.y; this.saved.scale = this.scale;
@@ -66,12 +68,15 @@ export class Placement {
       a.subVectors(t.position, head).setY(0).normalize();
       t.position.addScaledVector(a, distance).addScaledVector(b.crossVectors(a, UP), side);
     }
+    const before = t.scale;
     t.yaw += yaw; t.scale = clamp(t.scale + scale, ARENA.minScale, ARENA.maxScale);
+    if (this.hoopOnly) t.position.y -= HOOP.center.y * (t.scale - before);
     if (this.grabs.size) this.#rebase();
   }
 
   surfaceBelow(p, reach) {
     let best = null;
+    if (this.hoopOnly) return best;
     for (const s of this.planes) {
       if (p.x < s.minX - 0.1 || p.x > s.maxX + 0.1 || p.z < s.minZ - 0.1 || p.z > s.maxZ + 0.1) continue;
       const d = Math.abs(p.y - s.y);

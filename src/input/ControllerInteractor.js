@@ -5,7 +5,7 @@ import { AssistedAim } from '../shooting/AssistedAim.js';
 import { backspin } from './HandInteractor.js';
 import { ReleaseEstimator } from './ReleaseEstimator.js';
 
-const v = new Vector3(), m = new Matrix4(), s = new Vector3();
+const v = new Vector3(), m = new Matrix4(), s = new Vector3(), bq = new Quaternion();
 
 /** Ball handling for one Touch Plus controller (or any xr-standard gamepad). */
 export class ControllerInteractor {
@@ -72,7 +72,7 @@ export class ControllerInteractor {
 
     if (!this.ball) {
       if (o.suppressed) return;
-      if (this.pressed(1)) { const b = this.#nearest(v, BALL.radius + 0.06 * u); if (b) this.#take(b, v); } else if (this.pressed(0)) {
+      if (this.pressed(1) || (o.unaided && this.pressed(0))) { const b = this.#nearest(v, BALL.radius + 0.06 * u); if (b) this.#take(b, v); } else if (this.pressed(0)) {
         const b = this.#nearest(v, BALL.radius + 0.06 * u) ?? sim.slots.find((k) => k.ball && k.ball.serveT >= 1)?.ball;
         if (b) { this.#take(b, v); this.#beginAim(arenaQuatInv); }
       }
@@ -89,7 +89,7 @@ export class ControllerInteractor {
     if (this.aiming) {
       const d = this.dir.clone().applyQuaternion(arenaQuatInv);
       this.aim.update(this.pos, d, o.assist, sim.physics.g);
-      if (this.pressed(1)) { this.aiming = false; this.aim.end(); this.gripAfterAim = true; return; } // squeeze: back out of the shot, keep the ball
+      if (this.pressed(1)) { this.aiming = false; this.aim.end(); return; } // squeeze: back out of the shot, keep the ball
       if (this.released(0)) {
         const vel = this.aim.velocity;
         this.aiming = false;
@@ -97,8 +97,8 @@ export class ControllerInteractor {
       }
       return;
     }
-    if (this.pressed(0)) { this.#beginAim(arenaQuatInv); return; }
-    if (this.released(1) || !this.down(1)) {
+    if (!o.unaided && this.pressed(0)) { this.#beginAim(arenaQuatInv); return; }
+    if (!this.down(1) && !(o.unaided && this.down(0))) {
       const r = this.est.estimate({ spike: 12 * u, deadzone: 0.14 * u });
       r.vel.multiplyScalar(o.sensitivity);
       if (r.vel.length() > o.limit * u) r.vel.setLength(o.limit * u);
@@ -120,7 +120,7 @@ export class ControllerInteractor {
   #take(b, at) {
     if (!this.sim.grab(b, this, this.bit)) return;
     this.ball = b; this.blend = 0; this.est.reset(); this.aiming = false;
-    this.offset.copy(b.pos).sub(at); this.rel.copy(this.lq).invert().multiply(b.quat);
+    this.offset.copy(b.pos).sub(at); this.rel.copy(this.lq).invert().multiply(bq.copy(b.quat));
     this.pos.copy(b.pos); this.ballQuat.copy(b.quat);
     this.pulse(0.35, 22); this.onEvent('grab', { ball: b, side: this.side });
   }

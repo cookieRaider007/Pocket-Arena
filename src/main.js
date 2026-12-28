@@ -74,7 +74,7 @@ async function boot() {
   $('hud-back').onclick = () => { app.stopScreen(); landing(true); };
   $('hud-menu').onclick = () => app.toggleMenu();
   let shown = '';
-  const help = () => { const k = app.store.settings.mode; if (k !== shown) { shown = k; $('hud-help').textContent = HELP[k]; } };
+  const help = () => { const k = app.shotMode; if (k !== shown) { shown = k; $('hud-help').textContent = HELP[k]; } };
   setInterval(help, 400);
 
   const canvas = $('stage');

@@ -34,7 +34,7 @@ export class AssistedAim {
     const miss = Math.hypot(t.x - h.x, t.z - h.z);
     const pull = assist * Math.exp(-((miss / (0.05 + 0.13 * assist)) ** 2));
     t.x += (h.x - t.x) * pull; t.z += (h.z - t.z) * pull;
-    this.onTarget = Math.hypot(t.x - h.x, t.z - h.z) < HOOP.inner - BALL.radius * 0.8;
+    this.onTarget = Math.hypot(t.x - h.x, t.z - h.z) < HOOP.inner - BALL.radius + 0.0035;
     this.velocity = shotVelocity(ballPos, t, g);
     return this.velocity;
   }

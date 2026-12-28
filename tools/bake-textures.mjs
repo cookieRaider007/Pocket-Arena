@@ -137,6 +137,8 @@ async function hardwood() {
   }
   await save(alb, N, N, 3, 'court_albedo.webp', { quality: 90, smartSubsample: true });
   await save(normalFromHeight(hgt, N, N, 1.25), N, N, 3, 'court_normal.webp', { quality: 90, smartSubsample: true });
+  // Half-size copies for headsets and phones: at desk distance they still match the display, for a quarter of the memory.
+  for (const n of ['albedo', 'normal']) await sharp(`${OUT}court_${n}.webp`).resize(1024, 1024, { kernel: 'lanczos3' }).webp({ quality: 90, smartSubsample: true }).toFile(`${OUT}court_${n}_1k.webp`);
   const M = 1024, light = bakeLight(512, 512), orm = new Uint8Array(M * M * 3);
   for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
     const i = (y * M + x) * 3, a = y * 2 * N + x * 2;

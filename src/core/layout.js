@@ -6,7 +6,7 @@
  * Rendering, physics, scoring and input all read from this one file, so what you
  * see is always what the ball hits.
  */
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 
 export const ARENA = {
   width: 0.70,
@@ -16,7 +16,16 @@ export const ARENA = {
   maxScale: 2.2,
 };
 
-export const BALL = { radius: 0.018, mass: 0.012 };
+/** Physics step in seconds, and air drag on a ball. Aim maths uses both so predictions match the simulation. */
+export const STEP = 1 / 240;
+export const DRAG = 0.04;
+
+/** `radius` is live: the ball size setting changes it through Simulation.setBallSize. */
+export const BALL_BASE = 0.018;
+export const BALL = { radius: BALL_BASE, mass: 0.012 };
+export const BALL_SIZE = { min: 1, max: 1.5 }; // at 1.5 the ball still clears the rim by 8 mm all round
+/** Height of a ball's centre above the ring it rests on. */
+export const seat = (ring) => Math.sqrt(BALL.radius ** 2 - ring ** 2) - 0.0012;
 
 const rimR = 0.0365; // centre line of the tube
 const rimTube = 0.0016;
@@ -76,9 +85,10 @@ export const DISPENSER = {
   cradles: [-0.041, 0, 0.041],
   cradleZ: 0.19,
   cradleY: ARENA.floorY + 0.012,
+  ringY: ARENA.floorY + 0.0185, ringR: 0.0125,
 };
 
-export const FLICK_TEE = { x: 0, y: ARENA.floorY + 0.1, z: 0.195 };
+export const FLICK_TEE = { x: 0, y: ARENA.floorY + 0.1, z: 0.195, ringY: ARENA.floorY + 0.0865, ringR: 0.0115 };
 export const FLOAT_SPAWN = { x: 0.1, y: ARENA.floorY + 0.17, z: 0.3 };
 
 export const MENU_BUTTON = { x: -0.285, y: ARENA.floorY + 0.006, z: 0.19, r: 0.015 };

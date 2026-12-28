@@ -1,11 +1,12 @@
 import {
   ACESFilmicToneMapping, AmbientLight, CylinderGeometry, DirectionalLight, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from 'three';
-import { ARENA, BALL, HOOP, MENU_BUTTON, VERSION } from '../core/layout.js';
-import { Store } from '../core/Store.js';
+import { ARENA, BALL, BALL_BASE, HOOP, MENU_BUTTON, VERSION } from '../core/layout.js';
+import { HEADSET, SMALL } from '../core/device.js';
+import { Store, tuneForHeadset } from '../core/Store.js';
 import { PhysicsWorld } from '../physics/PhysicsWorld.js';
 import { HandColliders } from '../physics/HandColliders.js';
-import { sampleArc } from '../physics/ballistics.js';
+import { sampleArc, shotVelocity } from '../physics/ballistics.js';
 import { Simulation } from '../game/Simulation.js';
 import { MODES } from '../game/modes.js';
 import { ArenaView, HandOccluder } from '../arena/ArenaView.js';
@@ -33,13 +34,14 @@ export class App {
     const app = new App();
     app.canvas = canvas; app.version = VERSION;
     app.store = new Store();
+    if (HEADSET) tuneForHeadset(app.store.settings);
     app.#renderer(canvas);
     onProgress(0.1);
     const base = import.meta.env.BASE_URL;
     let done = 0;
     const loader = new TextureLoader();
     const load = async (name, srgb) => {
-      const t = await loader.loadAsync(`${base}textures/${name}.webp`);
+      const t = await loader.loadAsync(`${base}textures/${name}${SMALL && /^court_(albedo|normal)/.test(name) ? '_1k' : ''}.webp`);
       if (srgb) t.colorSpace = SRGBColorSpace;
       t.anisotropy = Math.min(8, app.renderer.capabilities.getMaxAnisotropy());
       onProgress(0.1 + 0.6 * (++done / 7));
@@ -106,7 +108,7 @@ export class App {
       for (const a of [this.actors[side], this.pads[side]]) a.onEvent = (type, e) => this.#handEvent(type, e);
     }
     this.gesture = new MenuGesture({ window: s.menuWindow });
-    this.desktop = new DesktopInput(this.canvas, this.camera, this);
+    this.desktop = new DesktopInput(this.canvas, this.camera, this); this.stationHead = null; this.button = new Vector3();
     this.menuPress = {}; this.menuPressAmount = 0; this.arc = new Float32Array(26 * 3);
     this.input = 'none'; this.head = new Vector3(0, 1.2, 0); this.forward = new Vector3(0, 0, -1);
     this.inverse = new Matrix4(); this.quatInv = new Quaternion();
@@ -136,8 +138,9 @@ export class App {
       if (e.surface === 'rim' && e.strength > 0.6) this.pulseAll(Math.min(0.25, e.strength * 0.08), 14);
     });
     sim.on('serve', (e) => { if (!this.paused) this.audio.play('serve', { gain: 0.32, rate: 0.95 + Math.random() * 0.1, pos: world(e.pos), gap: 0.08 }); });
-    sim.on('shot', (e) => this.mode.onShot(e));
+    sim.on('shot', (e) => { this.view.setLastThrow(null); this.mode.onShot(e); });
     sim.on('miss', (e) => {
+      this.#coach(e.shot);
       const had = this.mode.streak; this.mode.onMiss(e);
       if (had >= 3) this.audio.play('groan', { gain: 0.4, pos: world(HOOP.center) });
     });
@@ -172,7 +175,7 @@ export class App {
       this.inXR = true; this.paused = false; this.blurred = false; this.needPlace = 3; this.anchorReady = false;
       this.reduced = 0; this.slow = 0; this.settled = 2.5;
       document.body.classList.add('xr');
-      this.sim.resetAll(); this.startMode('free', true);
+      this.sim.resetAll(); this.stationHead = null; this.startMode('free', true);
       this.applySettings();
       const id = this.store.placement.anchor;
       if (id) xr.restoreAnchor(id).then((ok) => { this.anchorReady = ok; });
@@ -184,7 +187,8 @@ export class App {
       this.inXR = false; this.paused = true; this.closeMenu();
       this.occluder.update([], 'off');
       const t = this.placement.target; t.position.set(0, 0, 0); t.yaw = 0; t.scale = 1; this.placement.apply(true);
-      this.sim.resetAll(); this.applySettings(); this.resize();
+      this.sim.resetAll(); this.applySettings();
+      setTimeout(() => this.resize()); // once three.js has let go of the session
       this.store.save(true);
       document.body.classList.remove('xr');
       this.onXREnd?.();
@@ -199,10 +203,12 @@ export class App {
 
   // ------------------------------------------------------------------ actions
 
-  enterXR() {
+  async enterXR() {
     const { resolution, foveation, fps, depth } = this.store.settings;
     this.audio.unlock();
-    return this.xr.enter({ resolution, foveation, fps, depth });
+    // The page behind the headset view is not seen, so hand its picture memory back while playing.
+    if (HEADSET) this.renderer.setSize(16, 16, false);
+    try { return await this.xr.enter({ resolution, foveation, fps, depth }); } catch (err) { this.resize(); throw err; }
   }
   exitXR() { return this.xr.exit(); }
 
@@ -211,7 +217,7 @@ export class App {
 
   startMode(id, quiet = false) {
     this.modeId = id; this.mode = new MODES[id](this); this.result = null;
-    this.sim.clearBalls(); this.mode.start();
+    this.sim.clearBalls(); this.#applyStage(); this.mode.start();
     this.closeMenu();
     if (!quiet) this.audio.play('click');
   }
@@ -276,7 +282,7 @@ export class App {
     this.placement.target.scale = 1;
     this.recenter(); this.applySettings();
   }
-  resetSettings() { this.store.resetSettings(); this.applySettings(); }
+  resetSettings() { this.store.resetSettings(); if (HEADSET) tuneForHeadset(this.store.settings); this.applySettings(); }
   clearBalls() { this.sim.clearBalls(); this.closeMenu(); }
 
   set(key, value) { this.store.settings[key] = value; this.applySettings(key); this.store.save(); }
@@ -284,11 +290,15 @@ export class App {
   applySettings(key) {
     const s = this.store.settings, { sim } = this, { physics } = sim;
     this.side = s.hand === 'left' ? -1 : 1;
+    sim.setBallSize(s.ballSize);
+    this.view.heldOpacity = { through: 0.55, solid: 1 }[s.heldBall] ?? 0;
+    if (!this.guided) this.view.setLastThrow(null);
+    this.#applyStage(); if (key === undefined || key === 'arena' || key === 'hand') this.stationHead = null;
     physics.setGravity(s.gravity, this.placement.scale);
     physics.setDeskEnabled(!this.inXR || s.onTable);
     sim.configure({ side: this.side, spawn: s.mode === 'flick' ? 'tee' : s.spawn, respawnDelay: s.respawn, maxSpeed: s.limit * 1.2 });
     sim.slots.forEach((k, i) => { k.guarded = s.mode === 'flick' && i === 0; });
-    this.view.setSide(this.side); this.view.tee.visible = s.mode === 'flick';
+    this.view.setSide(this.side); this.#placeButton(); this.view.tee.visible = s.mode === 'flick';
     this.view.shadow.visible = !this.inXR || s.onTable;
     this.view.uniforms.uDetail.value = s.reflections && this.reduced < 2 ? 1 : 0;
     this.colliders.enabled = s.collisions;
@@ -300,12 +310,50 @@ export class App {
     }
   }
 
+  /** The bigger ball is played with your own throw only: no assisted style, aim help or guide. */
+  get bigBall() { return BALL.radius > BALL_BASE * 1.001; }
+  get shotMode() { const { mode } = this.store.settings; return mode === 'assisted' && this.bigBall ? 'natural' : mode; }
+  get guided() { return this.store.settings.guide && !this.bigBall; }
+
+  get hoopOnly() { return this.store.settings.arena === 'hoop'; }
+
+  /** Whole arena, or the board and ring alone. Timed games keep the scoreboard, because it holds the clock. */
+  #applyStage() {
+    const on = this.hoopOnly, board = !on || this.modeId === 'rush';
+    this.sim.setHoopOnly(on, board); this.view.setHoopOnly(on, board);
+    this.placement.hoopOnly = on;
+  }
+
+  #placeButton() {
+    const loose = this.hoopOnly;
+    this.view.menuButton.visible = !loose || !!this.inXR; // the page has its own menu button
+    this.view.placeMenuButton(loose && this.inXR && this.stationHead ? this.button : null);
+  }
+
+  /**
+   * With no deck, the next ball and the menu button float within reach of the player, wherever the
+   * hoop is. They stay put until the player or the hoop moves.
+   */
+  #stations() {
+    if (!this.hoopOnly || this.placement.active || this.needPlace) return;
+    if (this.stationHead && this.stationHead.distanceTo(this.head) < 0.25) return;
+    this.stationHead = (this.stationHead ?? new Vector3()).copy(this.head);
+    const ahead = v.subVectors(this.placement.position, this.head).setY(0), far = ahead.length();
+    if (far < 0.05) ahead.copy(this.forward).setY(0);
+    ahead.normalize();
+    const reach = Math.min(0.42, Math.max(0.26, far - 0.2 * this.placement.scale));
+    const spot = (side, forward, down) => new Vector3(-ahead.z * side * this.side, -down, ahead.x * side * this.side).addScaledVector(ahead, forward).add(this.head).applyMatrix4(this.inverse);
+    const { x, y, z } = spot(0.13, reach, 0.34);
+    this.sim.configure({ spawnAt: { x, y, z } });
+    this.button.copy(spot(-0.2, reach, 0.42)); this.#placeButton();
+  }
+
   pulseAll(k, ms) { for (const s of SIDES) if (this.pads[s].tracked) this.pads[s].pulse(k, ms); }
 
   resize() {
     if (this.renderer.xr.isPresenting) return;
     const W = window.innerWidth, H = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(HEADSET ? 1 : Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(W, H, false);
     this.camera.aspect = W / H; this.camera.fov = 42; this.camera.updateProjectionMatrix();
   }
@@ -313,6 +361,8 @@ export class App {
   // ------------------------------------------------------------------ frame
 
   #frame(stamp, frame) {
+    // The start screen only drifts slowly, so half the frames are enough there.
+    if (!this.inXR && !this.desktop.enabled && stamp - this.lastStamp < 30) return;
     const began = performance.now();
     const ms = this.lastStamp ? stamp - this.lastStamp : 14;
     this.lastStamp = stamp;
@@ -329,7 +379,7 @@ export class App {
     if (frame) this.#readXR(frame, dt); else this.#desktopFrame(dt);
     view.root.updateMatrixWorld(true);
     this.inverse.copy(view.root.matrixWorld).invert(); this.quatInv.copy(view.root.quaternion).invert();
-    if (frame) this.#xrInput(dt);
+    if (frame) { this.#stations(); this.#xrInput(dt); }
     placement.update(dt);
     if (placement.active) { sim.physics.setGravity(this.store.settings.gravity, placement.scale); view.root.updateMatrixWorld(true); this.inverse.copy(view.root.matrixWorld).invert(); }
 
@@ -393,14 +443,14 @@ export class App {
       if (a && !this.placement.active) {
         v.copy(a.position);
         // An anchor left in another room is no use here.
-        if (v.distanceTo(this.head) < 2.5) this.placement.follow(v, a.orientation); else if (this.anchorReady) { this.anchorReady = false; this.anchorDue = true; }
+        if (v.distanceTo(this.head) < 3.5) this.placement.follow(v, a.orientation); else if (this.anchorReady) { this.anchorReady = false; this.anchorDue = true; }
       }
     }
   }
 
   #xrInput(dt) {
     const s = this.store.settings, { panel, placement } = this;
-    const opts = { mode: s.mode, assist: s.assist, flickAssist: s.flickAssist, sensitivity: s.sensitivity, limit: s.limit, gripEase: s.gripEase };
+    const opts = { mode: this.shotMode, assist: s.assist, flickAssist: this.bigBall ? 0 : s.flickAssist, unaided: this.bigBall, sensitivity: s.sensitivity, limit: s.limit, gripEase: s.gripEase, hold: s.hold };
     let press = 0;
     for (const side of SIDES) {
       const hand = this.hands[side], pad = this.pads[side], actor = this.actors[side], ray = this.rays[side];
@@ -442,7 +492,7 @@ export class App {
         ray.beam.scale.z = hit; ray.dot.position.set(0, 0, -hit);
       }
       const suppressed = busyUI || pointing || placement.active || this.blurred;
-      if (hand.tracked || (actor.holding && !pad.tracked)) actor.update(this.time, dt, this.quatInv, { ...opts, suppressed, noSummon: facing || panel.open });
+      if (hand.tracked || (actor.holding && !pad.tracked)) actor.update(this.time, dt, this.quatInv, { ...opts, suppressed, summon: side === s.hand && !facing && !panel.open, noSummon: facing || panel.open });
       if (pad.tracked || pad.holding) pad.update(this.time, dt, this.inverse, this.quatInv, { ...opts, suppressed });
       if (!hand.tracked && !pad.tracked) this.colliders.update(side, null);
     }
@@ -476,11 +526,39 @@ export class App {
 
   #showAim() {
     const src = [this.actors.left, this.actors.right, this.pads.left, this.pads.right, this.desktop].find((a) => a.ball && a.aim.active && a.aim.velocity);
-    if (!src || !this.store.settings.trajectory) { this.view.setTrajectory(null, 0, false); return; }
-    const g = this.sim.physics.g, vel = src.aim.velocity, t = this.arc;
-    const flight = (vel.y + Math.sqrt(Math.max(0, vel.y ** 2 - 2 * g * (HOOP.center.y - src.pos.y)))) / g;
-    const n = sampleArc(src.pos, vel, g, flight / 24, 24, ARENA.floorY + BALL.radius, t);
-    this.view.setTrajectory(t, n, src.aim.onTarget);
+    if (!src || !this.store.settings.trajectory) { this.#showGuide(src); return; }
+    const vel = src.aim.velocity;
+    this.view.setTrajectory(this.arc, this.#arcTo(src.pos, vel, this.arc), src.aim.onTarget);
+  }
+
+  /** While you hold a ball for a natural throw, draw the path that would drop it in. */
+  #showGuide(aiming) {
+    const held = !aiming && this.guided && [this.actors.left, this.actors.right, this.pads.left, this.pads.right, this.desktop].find((a) => a.ball);
+    const vel = held && shotVelocity(held.pos, HOOP.center, this.sim.physics.g);
+    if (!vel) { this.view.setTrajectory(null, 0, false); return; }
+    this.view.setTrajectory(this.arc, this.#arcTo(held.pos, vel, this.arc), true);
+  }
+
+  /** Show where a miss went, and in Free Play say what to change. */
+  #coach(shot) {
+    if (!this.guided || !shot.vel) return;
+    const pts = (this.missArc ??= new Float32Array(26 * 3)), h = HOOP.center;
+    this.view.setLastThrow(pts, this.#arcTo(shot.from, shot.vel, pts));
+    if (this.modeId !== 'free') return;
+    const { from: p, vel } = shot, g = this.sim.physics.g, rise = vel.y ** 2 - 2 * g * (h.y - p.y);
+    if (rise <= 0) { this.toasts.show('HIGHER', { size: 0.8 }); return; }
+    const time = (vel.y + Math.sqrt(rise)) / g, x = h.x - p.x, z = h.z - p.z, d = Math.hypot(x, z) || 1;
+    const dx = p.x + vel.x * time - h.x, dz = p.z + vel.z * time - h.z;
+    const long = (dx * x + dz * z) / d, right = (dz * x - dx * z) / d, near = HOOP.inner;
+    const text = Math.hypot(long, right) < near ? 'SO CLOSE' : Math.abs(long) >= Math.abs(right) ? (long < 0 ? 'SHORT' : 'LONG') : right > 0 ? 'TOO FAR RIGHT' : 'TOO FAR LEFT';
+    this.toasts.show(text, { size: 0.8 });
+  }
+
+  /** Sample a flight down to rim height, or its whole length if it never gets there. */
+  #arcTo(from, vel, t) {
+    const g = this.sim.physics.g;
+    const flight = (vel.y + Math.sqrt(Math.max(0, vel.y ** 2 - 2 * g * (HOOP.center.y - from.y)))) / g;
+    return sampleArc(from, vel, g, Math.max(0.2, flight) / 24, 24, this.hoopOnly ? -9 : ARENA.floorY + BALL.radius, t);
   }
 
   #sound() {

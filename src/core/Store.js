@@ -8,10 +8,11 @@ export const DEFAULTS = {
   settings: {
     mode: 'natural',        // natural | flick | assisted
     sensitivity: 1, limit: 5, assist: 0.65, flickAssist: 0.55, trajectory: true, gravity: 7.5,
+    ballSize: 1, hold: 'fingers', heldBall: 'through', guide: false, arena: 'full', // arena: full | hoop; hold: fingers | palm
     hand: 'right', gripEase: 1, menuWindow: 0.5, handView: 'real', collisions: true,
     spawn: 'cradle', respawn: 0.45, onTable: true,
     master: 0.8, effects: 1, crowd: 0.6, ui: 0.7, mute: false,
-    preset: 'balanced', fps: 72, resolution: 1, foveation: 0.6, reflections: true, depth: false, dev: false,
+    preset: 'balanced', fps: 72, resolution: 1, foveation: 0.6, reflections: true, depth: false, dev: false, tuned: false,
   },
   placement: { scale: 1, height: null, distance: 0.68, yaw: 0, anchor: null, locked: true },
   stats: { made: 0, attempts: 0, swishes: 0, points: 0, bestStreak: 0, longest: 0, rushBest: 0, rushGames: 0, playSeconds: 0 },
@@ -31,6 +32,13 @@ export function mergeSave(def, saved) {
   const out = {};
   for (const k of Object.keys(def)) out[k] = mergeSave(def[k], isObj(saved) ? saved[k] : undefined);
   return out;
+}
+
+/** Start a headset on the lightest preset once. Anyone who picks another preset afterwards keeps it. */
+export function tuneForHeadset(settings) {
+  if (settings.tuned) return;
+  settings.tuned = true;
+  if (settings.preset === 'balanced') Object.assign(settings, PRESETS.performance, { preset: 'performance' });
 }
 
 export class Store {

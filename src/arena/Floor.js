@@ -4,12 +4,13 @@ import { ARENA, BALL, BOARD, COURT, HOOP, SCOREBOARD } from '../core/layout.js';
 const MAX = 8;
 /** Uniforms shared by the hardwood and the table shadow. */
 export function createBallUniforms() {
-  return { uBalls: { value: Array.from({ length: MAX }, () => new Vector4()) }, uArenaInv: { value: new Matrix4() }, uDetail: { value: 1 } };
+  return { uBalls: { value: Array.from({ length: MAX }, () => new Vector4()) }, uArenaInv: { value: new Matrix4() }, uDetail: { value: 1 }, uBallR: { value: BALL.radius } };
 }
 
 /** Write the balls nearest the floor into the uniforms. */
 export function updateBallUniforms(u, sim, arenaInverse) {
   u.uArenaInv.value.copy(arenaInverse);
+  u.uBallR.value = BALL.radius;
   let n = 0;
   for (const b of sim.balls) {
     if (b.state === 'pool' || n >= MAX) continue;
@@ -41,6 +42,7 @@ export function createFloor(tex, uniforms) {
       .replace('#include <common>', `#include <common>
 uniform vec4 uBalls[${MAX}];
 uniform float uDetail;
+uniform float uBallR;
 uniform sampler2D uLight;
 varying vec3 vArena;
 varying vec3 vEye;`)
@@ -50,14 +52,14 @@ float shade = mix(0.3, 1.0, baked);
 for (int i = 0; i < ${MAX}; i++) {
   if (uBalls[i].w < 0.5) continue;
   vec3 d = uBalls[i].xyz - vArena;
-  float h = max(d.y - ${f(BALL.radius)}, 0.0);
+  float h = max(d.y - uBallR, 0.0);
   float l2 = dot(d, d);
   // Ambient occlusion of a sphere above a plane.
-  shade *= 1.0 - 0.75 * clamp(d.y * ${f(BALL.radius ** 2)} / (l2 * sqrt(l2)), 0.0, 1.0);
+  shade *= 1.0 - 0.75 * clamp(d.y * uBallR * uBallR / (l2 * sqrt(l2)), 0.0, 1.0);
   // Penumbra widens and fades as the ball rises.
   float r = length(d.xz + vec2(0.0, 0.16) * h);
-  float pen = ${f(BALL.radius)} * 0.35 + h * 0.42;
-  shade *= 1.0 - 0.5 * exp(-h * 5.0) * (1.0 - smoothstep(${f(BALL.radius)} * 0.8 - pen * 0.5, ${f(BALL.radius)} * 0.9 + pen, r));
+  float pen = uBallR * 0.35 + h * 0.42;
+  shade *= 1.0 - 0.5 * exp(-h * 5.0) * (1.0 - smoothstep(uBallR * 0.8 - pen * 0.5, uBallR * 0.9 + pen, r));
 }
 diffuseColor.rgb *= shade;`)
       .replace('#include <opaque_fragment>', `
@@ -90,8 +92,8 @@ if (uDetail > 0.5) {
     if (b < 0.0) continue;
     float m = sqrt(max(dot(d, d) - b * b, 0.0));
     float s2 = 0.0008 + b * 0.02;
-    float c = 1.0 - smoothstep(${f(BALL.radius)} - s2, ${f(BALL.radius)} + s2, m);
-    refl = mix(refl, vec4(vec3(0.72, 0.25, 0.07) * (1.05 - 0.6 * m / ${f(BALL.radius)}), 1.0), c);
+    float c = 1.0 - smoothstep(uBallR - s2, uBallR + s2, m);
+    refl = mix(refl, vec4(vec3(0.72, 0.25, 0.07) * (1.05 - 0.6 * m / uBallR), 1.0), c);
   }
   outgoingLight = mix(outgoingLight, refl.rgb * 0.8, refl.a * fres * mix(1.0, 0.6, roughnessFactor * 1.6));
 }
@@ -112,7 +114,7 @@ export function createTableShadow(uniforms) {
     transparent: true, depthWrite: false,
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-uniform vec4 uBalls[${MAX}]; uniform float uStrength; varying vec3 vP;
+uniform vec4 uBalls[${MAX}]; uniform float uStrength; uniform float uBallR; varying vec3 vP;
 void main(){
   vec2 q = abs(vP.xz) - vec2(${f(ARENA.width / 2 - 0.012)}, ${f(ARENA.depth / 2 - 0.012)});
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
@@ -120,9 +122,9 @@ void main(){
   if (d < -0.012) discard;
   for (int i = 0; i < ${MAX}; i++) {
     if (uBalls[i].w < 0.5 || d < 0.0) continue;
-    vec3 e = uBalls[i].xyz - vP; float h = max(e.y - ${f(BALL.radius)}, 0.0);
+    vec3 e = uBalls[i].xyz - vP; float h = max(e.y - uBallR, 0.0);
     float pen = 0.008 + h * 0.45;
-    a = max(a, 0.6 * exp(-h * 12.0) * (1.0 - smoothstep(0.004, ${f(BALL.radius)} + pen, length(e.xz))));
+    a = max(a, 0.6 * exp(-h * 12.0) * (1.0 - smoothstep(0.004, uBallR + pen, length(e.xz))));
   }
   a *= 1.0 - smoothstep(0.55, 0.7, max(abs(vP.x) * 0.82, abs(vP.z)));
   gl_FragColor = vec4(0.0, 0.0, 0.0, a);

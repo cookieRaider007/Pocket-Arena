@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ARENA, BALL, HOOP, BOARD, SCOREBOARD, SUPPORT, LED, STANDS, DISPENSER } from '../core/layout.js';
+import { STEP, DRAG, ARENA, BALL, HOOP, BOARD, SCOREBOARD, SUPPORT, LED, STANDS, DISPENSER } from '../core/layout.js';
 
 /**
  * Rapier world expressed in arena-local space.
@@ -8,7 +8,7 @@ import { ARENA, BALL, HOOP, BOARD, SCOREBOARD, SUPPORT, LED, STANDS, DISPENSER }
  * arena needs no collider rebuild. Resizing instead divides gravity by the scale, so
  * a ball still falls at the correct real-world rate at any size.
  */
-export const STEP = 1 / 240;
+export { STEP };
 
 export const G = { STATIC: 0x0001, BALL: 0x0002, HAND_L: 0x0004, HAND_R: 0x0008 };
 const groups = (member, filter) => ((member & 0xffff) << 16) | (filter & 0xffff);
@@ -25,6 +25,11 @@ const SURFACES = {
   stand: { restitution: 0.55, friction: 0.7 },
   hand: { restitution: 0.4, friction: 0.75 },
 };
+
+function shell() {
+  const I = (2 / 3) * BALL.mass * BALL.radius ** 2;
+  return [BALL.mass, { x: 0, y: 0, z: 0 }, { x: I, y: I, z: I }, { x: 0, y: 0, z: 0, w: 1 }];
+}
 
 export class PhysicsWorld {
   static async create() {
@@ -44,6 +49,8 @@ export class PhysicsWorld {
     this.fixed = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.surfaceOf = new Map();
     this.dispenserColliders = [];
+    this.stage = []; // everything except the hoop: switched off for "board and ring only"
+    this.hoopOnly = false; this.side = 1; this.deskWanted = true;
     this.#buildStatics();
   }
 
@@ -73,7 +80,9 @@ export class PhysicsWorld {
 
   #buildStatics() {
     const f = ARENA.floorY;
-    this.#box(0, f / 2 - 0.02, 0, ARENA.width, f + 0.04, ARENA.depth, 'floor');
+    const keep = this.stage;
+    const stage = (...a) => keep.push(this.#box(...a));
+    stage(0, f / 2 - 0.02, 0, ARENA.width, f + 0.04, ARENA.depth, 'floor');
     this.desk = this.#box(0, -0.05, 0, 2.4, 0.1, 2.0, 'desk');
 
     // Hollow rim: a closed chain of capsules following the tube. Nothing spans the opening.
@@ -91,25 +100,25 @@ export class PhysicsWorld {
     const backOfRim = HOOP.center.z - HOOP.radius;
     this.#box(0, HOOP.center.y - 0.0025, (backOfRim + BOARD.faceZ) / 2, 0.022, 0.004, backOfRim - BOARD.faceZ, 'rim');
     this.#box(0, BOARD.centerY, BOARD.centerZ, BOARD.width, BOARD.height, BOARD.thickness, 'board');
-    this.#box(0, SCOREBOARD.y, SCOREBOARD.z, SCOREBOARD.width, SCOREBOARD.height, SCOREBOARD.depth, 'padding');
+    this.scoreboard = this.#box(0, SCOREBOARD.y, SCOREBOARD.z, SCOREBOARD.width, SCOREBOARD.height, SCOREBOARD.depth, 'padding');
 
     const p = SUPPORT.pole;
-    this.#box(p.x, (f + p.top) / 2, p.z, p.w, p.top - f, p.d, 'padding');
-    this.#box(0, BOARD.centerY, (p.z + BOARD.centerZ) / 2, 0.02, 0.02, BOARD.centerZ - p.z, 'padding');
-    this.#box(0, f + SUPPORT.base.h / 2, SUPPORT.base.z, SUPPORT.base.w, SUPPORT.base.h, SUPPORT.base.d, 'padding');
+    stage(p.x, (f + p.top) / 2, p.z, p.w, p.top - f, p.d, 'padding');
+    stage(0, BOARD.centerY, (p.z + BOARD.centerZ) / 2, 0.02, 0.02, BOARD.centerZ - p.z, 'padding');
+    stage(0, f + SUPPORT.base.h / 2, SUPPORT.base.z, SUPPORT.base.w, SUPPORT.base.h, SUPPORT.base.d, 'padding');
 
     const len = LED.z1 - LED.z0;
     const zc = (LED.z1 + LED.z0) / 2;
     const rowW = (STANDS.x1 - STANDS.x0) / STANDS.rows;
     for (const side of [-1, 1]) {
-      this.#box(side * LED.x, f + LED.h / 2, zc, LED.t, LED.h, len, 'padding');
+      stage(side * LED.x, f + LED.h / 2, zc, LED.t, LED.h, len, 'padding');
       for (let r = 0; r < STANDS.rows; r++) {
         const h = STANDS.rowH * (r + 1);
         // Seat backs fill each tread, so the collider follows the seat tops.
-        this.#box(side * (STANDS.x0 + rowW * (r + 0.5)), f + (h + 0.01) / 2, zc, rowW, h + 0.01, len, 'stand');
+        stage(side * (STANDS.x0 + rowW * (r + 0.5)), f + (h + 0.01) / 2, zc, rowW, h + 0.01, len, 'stand');
       }
       // Low boards behind the baseline.
-      this.#box(side * 0.135, f + LED.h / 2, -0.212, 0.165, LED.h, LED.t, 'padding');
+      stage(side * 0.135, f + LED.h / 2, -0.212, 0.165, LED.h, LED.t, 'padding');
     }
     for (const side of [-1, 1]) {
       const c = this.#box(side * DISPENSER.x, f + DISPENSER.h / 2, DISPENSER.z, DISPENSER.w, DISPENSER.h, DISPENSER.d, 'padding');
@@ -118,18 +127,27 @@ export class PhysicsWorld {
   }
 
   setDispenserSide(side) {
-    for (const d of this.dispenserColliders) d.c.setEnabled(d.side === side);
+    this.side = side;
+    for (const d of this.dispenserColliders) d.c.setEnabled(d.side === side && !this.hoopOnly);
   }
 
-  setDeskEnabled(on) { this.desk.setEnabled(on); }
+  setDeskEnabled(on) { this.deskWanted = on; this.desk.setEnabled(on && !this.hoopOnly); }
+
+  /** Board and ring only: nothing else is left for a ball to hit. */
+  setHoopOnly(on, scoreboard = !on) {
+    this.scoreboard.setEnabled(scoreboard);
+    if (on === this.hoopOnly) return;
+    this.hoopOnly = on;
+    for (const c of this.stage) c.setEnabled(!on);
+    this.setDispenserSide(this.side); this.setDeskEnabled(this.deskWanted);
+  }
 
   createBallBody() {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-      .setCcdEnabled(true).setLinearDamping(0.04).setAngularDamping(0.25).setEnabled(false));
+      .setCcdEnabled(true).setLinearDamping(DRAG).setAngularDamping(0.25).setEnabled(false));
     // A hollow shell (2/3 m r^2) instead of a solid sphere (2/5): this is why real balls grip and kick off spin.
-    const I = (2 / 3) * BALL.mass * BALL.radius ** 2;
     const collider = this.world.createCollider(RAPIER.ColliderDesc.ball(BALL.radius)
-      .setMassProperties(BALL.mass, { x: 0, y: 0, z: 0 }, { x: I, y: I, z: I }, { x: 0, y: 0, z: 0, w: 1 })
+      .setMassProperties(...shell())
       .setRestitution(BALL_MATERIAL.restitution).setFriction(BALL_MATERIAL.friction)
       .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
       .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
@@ -137,6 +155,9 @@ export class PhysicsWorld {
     this.surfaceOf.set(collider.handle, 'ball');
     return { body, collider };
   }
+
+  /** Match a ball's collider to the current BALL.radius. */
+  resizeBall(collider) { collider.setRadius(BALL.radius); collider.setMassProperties(...shell()); }
 
   setBallFilter(collider, filter) { collider.setCollisionGroups(groups(G.BALL, filter)); }
 

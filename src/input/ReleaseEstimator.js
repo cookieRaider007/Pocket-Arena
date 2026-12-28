@@ -29,10 +29,11 @@ export class ReleaseEstimator {
   }
 
   /**
-   * @param {{spike:number, deadzone:number}} opt limits in the same units as the samples
+   * @param {{spike:number, deadzone:number, lag?:number, width?:number}} opt limits in the same units as the samples
    * @returns {{vel:Vector3, ang:Vector3, speed:number, used:number}}
    */
   estimate(opt) {
+    const lag = opt.lag ?? 0.03; // how long before now the ball really left the hand
     const vel = new Vector3(), ang = new Vector3();
     const out = { vel, ang, speed: 0, used: 0 };
     const count = Math.min(this.n, CAP);
@@ -42,7 +43,7 @@ export class ReleaseEstimator {
     const segs = [];
     for (let i = 0; i < count - 1; i++) {
       const b = at(i), a = at(i + 1);
-      if (now - a.t > WINDOW) break;
+      if (now - a.t > WINDOW + lag - 0.03) break;
       if (!a.ok || !b.ok) continue;
       const dt = b.t - a.t;
       if (dt < 1e-3) continue;
@@ -63,7 +64,7 @@ export class ReleaseEstimator {
     const good = segs.filter((s) => s.speed <= median * 2.4 + opt.deadzone * 4);
     let sum = 0;
     for (const s of good) {
-      const x = (s.age - 0.03) / 0.034;
+      const x = (s.age - lag) / (opt.width ?? 0.034);
       const k = Math.exp(-x * x) + 1e-4;
       vel.addScaledVector(s.v, k); ang.addScaledVector(s.w, k); sum += k;
     }
