@@ -31,6 +31,8 @@
     palmAway: quat([0, 1, 0], [0, 0, 1]),
     palmUp: quat([0, 0.2588, -0.9659], [0, -0.9659, -0.2588]), // hand flat, palm to the ceiling
     up: quat([0, 0.6, -0.8], [0, 0.8, 0.6]),
+    side: quat([-0.3, 0, -0.954], [0.954, 0, -0.3]), // right hand reaching forward, palm to the left
+    down: quat([0, -0.05, -0.9987], [0, 0.9987, -0.05]),
   };
 
   window.rig = {

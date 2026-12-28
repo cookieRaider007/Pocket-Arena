@@ -122,6 +122,33 @@ test('assisted preview matches where the ball goes', async (p) => {
   return `within ${(err * 1000).toFixed(0)} mm`;
 });
 
+test('reaching for a waiting ball never knocks it down, and a big one stays in the hand', async (p) => {
+  await enter(p);
+  const r = await p.evaluate(async () => {
+    const a = pocketArena, act = a.actors.right, out = [];
+    // Where the hand comes to rest, as a direction from the middle of the ball to the hand.
+    const ways = { side: [1, 0, 0.25], down: [0, 1, 0.15], play: [0, 0.75, 0.65], palmUp: [0, -1, 0.1], up: [0, 0, 1] };
+    for (const [size, hold] of [[6.7, 'fingers'], [6.7, 'palm'], [4, 'palm'], [4, 'fingers'], [1.8, 'fingers'], [1, 'fingers']]) for (const [pose, d] of Object.entries(ways)) for (const speed of [0.5, 1.6]) {
+      a.setSize(size); a.set('hold', hold); a.set('spawn', 'float'); a.sim.clearBalls(); xrDevice.hands.right.poseId = a.hold === 'palm' ? 'open' : 'default'; rig.away(); await rig.tick(110); rig.events = [];
+      const b = rig.ready(), c = rig.world(b.pos), l = Math.hypot(...d), R = 0.01806 * a.placement.scale;
+      const end = c.map((x, i) => x + (d[i] / l) * (a.hold === 'palm' ? R - 0.03 : 0)), from = end.map((x, i) => x + (d[i] / l) * 0.3 + [0.05, 0, 0.1][i]);
+      rig.hand('right', from, pose, 'wrist'); await rig.tick(3); const h = act.hand, k = (a.hold === 'palm' ? h.palm : h.pinchPoint).toArray(), off = h.world[0].toArray().map((x, i) => x - k[i]);
+      const put = (p) => rig.hand('right', p.map((x, i) => x + off[i]), pose, 'wrist'); put(from); await rig.tick(8);
+      const n = Math.max(6, Math.round((0.33 / speed) * 72 * 1.6)); let fell = false; const watch = () => { if (b.state === 'live' || b.state === 'pool') fell = true; };
+      await rig.tick(n, (i) => { const t = (i + 1) / n; put(rig.lerp(from, end, t * t * (3 - 2 * t))); watch(); });
+      await rig.tick(90, watch); const o = { size, hold, pose, speed, fell, held: act.ball === b };
+      if (o.held) { // carry it off as it was taken, then turn the palm up
+        await rig.tick(60, (i, m) => { put(rig.lerp(end, [0.1, 0.95, -0.2], (i + 1) / m)); watch(); }); await rig.tick(20, watch); o.carried = act.ball === b && !fell; o.shots = rig.count('shot');
+      }
+      out.push(o); act.cancel();
+    }
+    return out;
+  });
+  const bad = r.filter((o) => o.fell || (o.size >= 4 && !(o.held && o.carried && !o.shots)));
+  ok(!bad.length, `${bad.length} of ${r.length}: ${bad.map((o) => `${o.size}x ${o.hold} ${o.pose} ${o.speed} ${o.fell ? 'FELL' : o.held ? 'lost/shot' : 'not taken'}`).join('; ')}`);
+  return `${r.length} approaches, ${r.filter((o) => o.held).length} picked up`;
+});
+
 test('finger flick launches from the tee', async (p) => {
   await enter(p);
   const r = await p.evaluate(async () => {

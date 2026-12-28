@@ -5,6 +5,8 @@ import { BONES } from '../input/HandModel.js';
 
 const UP = new Vector3(0, 1, 0);
 const d = new Vector3();
+/** Speed in m/s that knocks a ball off its cradle. Quick reaches stay below it. */
+const KNOCK = 2;
 
 /**
  * Kinematic capsules for fingertips, fingers and palms, plus one for each controller.
@@ -75,12 +77,12 @@ export class HandColliders {
     h.live = false;
   }
 
-  /** Balls waiting on a cradle are held in place; a real knock sets them free. */
+  /** Balls waiting on a cradle are held in place; a slap sets them free. One floating by the player only ever leaves in a hand. */
   #knockParked(h, parts, scale) {
     for (const b of this.sim.balls) {
-      if (b.state !== 'parked' || b.serveT < 1 || b.slot?.guarded) continue;
+      if (b.state !== 'parked' || b.serveT < 1 || b.slot?.bob) continue;
       for (const c of parts) {
-        if (c.speed < 0.55) continue;
+        if (c.speed < KNOCK) continue;
         if (segDistance(b.pos, c.a, c.b) < BALL.radius + c.radius / scale + 0.002) { this.sim.wake(b); break; }
       }
     }

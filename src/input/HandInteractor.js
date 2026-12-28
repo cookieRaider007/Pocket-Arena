@@ -12,7 +12,7 @@ import { BONES, J } from './HandModel.js';
 const v = new Vector3(), w = new Vector3(), c = new Vector3();
 const n = new Vector3();
 const q = new Quaternion(), w4 = new Quaternion();
-const PALM = { gap: 0.014, forward: 0.018 }; // metres from the bones to the skin, and from mid-palm towards the fingers
+const PALM = { gap: 0.014, forward: 0.018, touch: 0.045 }; // metres from the bones to the skin, from mid-palm towards the fingers, and how near counts as touching
 
 /** Ball handling for one tracked hand. Distances in this file are real metres divided by `u`. */
 export class HandInteractor {
@@ -49,7 +49,7 @@ export class HandInteractor {
       if (this.ball) {
         // Hold still through a short dropout, then set the ball down rather than throw it.
         sim.moveHeld(this.ball, this.pos, this.quat);
-        if (hand.lost > 0.45) this.#drop();
+        if (hand.lost > (this.palmed ? 1.2 : 0.45)) this.#drop(); // a big ball often hides the hand from the cameras
       }
       return;
     }
@@ -107,7 +107,7 @@ export class HandInteractor {
   #tryGrab(t, u, pinchStart, arenaQuatInv, o) {
     const { hand, sim } = this;
     const thumb = hand.local[J.thumbTip];
-    let best = null, bestD = Infinity;
+    let best = null, bestD = Infinity, touched = false;
     const palm = o.hold === 'palm';
     if (palm) { this.#handQuat(arenaQuatInv, q); this.#palmTarget(u, q, c); }
     for (const b of sim.balls) {
@@ -119,6 +119,8 @@ export class HandInteractor {
         if (b.held && !pinchStart) continue;
         const gap = c.distanceTo(b.pos);
         if (gap < 0.03 * u + 0.3 * BALL.radius * realness(sim.physics.scale) && (hand.palmNormal.y > 0.3 - 0.6 * realness(sim.physics.scale) || this.#openness() < 1.1) && gap < bestD) { best = b; bestD = gap; }
+        // A waiting ball goes nowhere until a hand has it, so any real touch picks it up, from any side.
+        if (b.state === 'parked' && gap < bestD && this.#touches(b, u)) { best = b; bestD = gap; touched = true; }
       }
       const pinchD = hand.pinchLocal.distanceTo(b.pos);
       if (pinchD > BALL.radius + 0.05 * u) continue;
@@ -141,7 +143,17 @@ export class HandInteractor {
       // Assisted mode can call a ready ball straight to the fingers.
       best = sim.slots.find((s) => s.ball && s.ball.serveT >= 1)?.ball ?? null;
     }
-    if (best) this.#take(best, t, u, arenaQuatInv, o);
+    if (best) this.#take(best, t, u, arenaQuatInv, o, touched ? 0.16 : 0.09);
+  }
+
+  /** Palm against the ball, or at least two fingertips on it. A single pointing finger does not count. */
+  #touches(b, u) {
+    const L = this.hand.local;
+    let tips = 0;
+    for (const j of [J.thumbTip, J.indexTip, J.middleTip, J.ringTip, J.pinkyTip]) if (L[j].distanceTo(b.pos) < BALL.radius + 0.01 * u) tips++;
+    if (tips > 1) return true;
+    v.copy(L[J.wrist]).add(L[J.middleMCP]).multiplyScalar(0.5);
+    return v.distanceTo(b.pos) < BALL.radius + PALM.touch * u;
   }
 
   #take(b, t, u, arenaQuatInv, o, takeTime = 0.09) {
@@ -152,7 +164,7 @@ export class HandInteractor {
     this.minAperture = this.hand.aperture;
     this.est.reset();
     this.takeTime = takeTime;
-    this.palmed = o.hold === 'palm'; this.palmShot.reset(); this.downFor = 0;
+    this.palmed = o.hold === 'palm'; this.palmShot.reset(); this.downFor = 0; this.turned = this.settled = false;
     this.#handQuat(arenaQuatInv, q);
     if (this.palmed) this.#palmTarget(u, q, c); else this.#target(u, c);
     this.offset.copy(b.pos).sub(c);
@@ -192,7 +204,9 @@ export class HandInteractor {
     const { hand, sim, ball } = this;
     this.heldFor += dt;
     this.blend = Math.min(1, this.blend + dt / 0.09);
-    this.minAperture = Math.min(this.minAperture, hand.aperture);
+    // Fingers that squeezed too far relax again without letting go; only a definite opening does that.
+    const relax = this.openRate < 0.08 && hand.aperture < 0.055 ? 0.05 * dt : 0;
+    this.minAperture = Math.min(this.minAperture + relax, hand.aperture);
     const opened = hand.aperture - this.minAperture;
     this.#handQuat(arenaQuatInv, q);
     // Once the fingers start to part, carry the ball with the hand as a whole. Otherwise the
@@ -257,9 +271,13 @@ export class HandInteractor {
     n.set(0, -1, 0).applyQuaternion(q);
     const scale = sim.physics.scale;
     const shot = this.palmShot.update(t, dt, c, n, { g: sim.physics.g, scale, sensitivity: o.sensitivity * o.palmGain });
+    // The reach that picked the ball up is not a shot, however fast it was: the hand has to slow down first.
+    if (this.heldFor > this.takeTime && this.palmShot.v.length() * scale < 0.4) this.settled = true;
+    // A ball taken from above hangs on the hand. Only turning a hand that was up lets it fall.
+    if (n.y > -0.1) this.turned = true;
     if (o.suppressed || hand.stable < 0.05 || this.heldFor < this.takeTime + 0.1) return;
 
-    if (shot) {
+    if (shot && this.settled) {
       const r = this.est.estimate({ spike: 9 * u, deadzone: 0.14 * u, lag: shot.lag, width: 0.02 });
       if (!r.used) return;
       r.vel.multiplyScalar(o.sensitivity * o.palmGain);
@@ -268,7 +286,7 @@ export class HandInteractor {
       this.#release(r.vel, backspin(r.vel, 8 + Math.min(1, (r.speed * scale) / 2) * 14), 'palm', G.HAND_L | G.HAND_R);
       return;
     }
-    const tipped = n.y < -0.5 && this.#openness() > 1.15 && this.palmShot.v.length() * scale < 0.6;
+    const tipped = this.turned && n.y < -0.5 && this.#openness() > 1.15 && this.palmShot.v.length() * scale < 0.6;
     this.downFor = tipped ? this.downFor + dt : 0;
     if (this.downFor > 0.2) this.#drop();
   }

@@ -2,6 +2,14 @@
 
 Versions follow semantic versioning. Saves carry a schema number, and new settings are filled in so progress survives updates.
 
+## 0.3.1 (2026-12-28)
+
+- **Fixed: the ball fell when you reached for it.** A hand arriving faster than about half a metre per second knocked the waiting ball loose, and a hand-size or real ball could only be picked up from underneath. A floating ball now stays put until a hand has it.
+- Hand-size and real balls are picked up by touching them from any side: palm against the ball, or two fingertips.
+- A ball taken from above stays with the hand until you have turned your palm up once. The reach itself no longer counts as a shot.
+- A big ball survives a longer tracking dropout (1.2 s), and a fingertip grip no longer lets go when you relax your fingers slightly.
+- Balls on the dispenser now need a real slap to be knocked off.
+
 ## 0.3.0 (2026-12-28)
 
 - **Five in a row:** confetti from both corners of the backboard, a shock wave off the rim, a fanfare with a roaring crowd, controller vibration and a big "5 IN A ROW!". It happens again at ten, fifteen and so on.

@@ -6,7 +6,7 @@
  * Rendering, physics, scoring and input all read from this one file, so what you
  * see is always what the ball hits.
  */
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 
 /** Arena scale at which the ball is 24 cm across: the ring, net and board then have real dimensions too. */
 export const REAL_SCALE = 6.7;

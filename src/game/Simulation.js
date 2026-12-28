@@ -111,7 +111,7 @@ export class Simulation extends Emitter {
     const R = this.physics.R;
     if (b.slot) b.slot.ball = null;
     b.state = 'parked'; b.slot = slot; slot.ball = b;
-    b.shot = null; b.age = 0; b.restTime = 0; b.score.reset(); b.rolling = 0;
+    b.shot = null; b.age = 0; b.restTime = 0; b.score.reset(); b.rolling = 0; b.blockTimer = 0; b.blockedHands = 0;
     b.serveFrom = slot.y > ARENA.floorY + 0.06
       ? { x: slot.x, y: slot.y - 0.03, z: slot.z }
       : { x: slot.x, y: ARENA.floorY + 0.045, z: DISPENSER.z };
