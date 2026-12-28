@@ -4,11 +4,12 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, BALL, BALL_BASE, BOARD, COURT, DISPENSER, FLICK_TEE, HOOP, LED, MENU_BUTTON, SCOREBOARD, STANDS, SUPPORT } from '../core/layout.js';
+import { ARENA, BALL, BOARD, COURT, DISPENSER, FLICK_TEE, HOOP, LED, MENU_BUTTON, SCOREBOARD, STANDS, SUPPORT } from '../core/layout.js';
 import { Batch } from './geometry.js';
 import { PALETTE as C } from './materials.js';
 import { createBallUniforms, createFloor, createTableShadow, updateBallUniforms } from './Floor.js';
 import { LedStrip, ScoreboardFace, labelTexture } from './Displays.js';
+import { FADE } from '../game/Simulation.js';
 import { NetView } from './NetView.js';
 
 const m4 = new Matrix4(), q = new Quaternion(), p = new Vector3(), s = new Vector3(1, 1, 1);
@@ -171,16 +172,14 @@ export class ArenaView {
   }
 
   #dispenser() {
-    const g = new Group(), outer = new Batch(), b = outer, m = this.mat, D = DISPENSER, F = ARENA.floorY;
+    const g = new Group(), b = new Batch(), m = this.mat, D = DISPENSER, F = ARENA.floorY;
     // Built for the right side; the whole group mirrors for left-handed play.
     b.box(m.gloss, '#0d2329', D.x, F + 0.026, D.z, D.w, 0.052, D.d, 0.004, 3);
     b.box(m.gloss, '#0d2329', D.x, F + D.h - 0.004, D.z, D.w, 0.008, D.d, 0.003, 3);
     b.box(m.metal, C.brass, D.x, F + 0.0525, D.z, D.w - 0.004, 0.0012, D.d - 0.004, 0.0004);
     b.box(m.metal, C.brass, D.x, F + D.h - 0.0085, D.z, D.w - 0.004, 0.0012, D.d - 0.004, 0.0004);
     for (const x of [-1, 1]) for (const z of [-1, 1]) b.rod(m.metal, C.brass, [D.x + x * (D.w / 2 - 0.005), F + 0.05, D.z + z * (D.d / 2 - 0.005)], [D.x + x * (D.w / 2 - 0.005), F + D.h - 0.006, D.z + z * (D.d / 2 - 0.005)], 0.0014, 8);
-    const mid = new Batch();
     for (const dx of D.cradles) {
-      const b = dx ? outer : mid;
       b.ring(m.metal, C.brass, D.x + dx, D.cradleY + 0.0065, D.cradleZ, 0.0125, 0.0014, 8, 32);
       b.box(m.satin, '#15191c', D.x + dx, F + 0.0045, D.cradleZ, 0.031, 0.009, 0.034, 0.003, 3);
       b.rod(m.satin, '#0a0c0d', [D.x + dx, F + 0.006, D.cradleZ], [D.x + dx, D.cradleY + 0.0055, D.cradleZ], 0.0128, 24);
@@ -191,7 +190,6 @@ export class ArenaView {
       const c = new CylinderGeometry(0.0172, 0.0172, 0.0006, 28); c.rotateX(Math.PI / 2); c.translate(D.x + dx, F + 0.026, D.z + D.d / 2 + 0.0001); b.add(m.satin, c, '#020303');
     }
     b.build(g);
-    this.midCradle = new Group(); mid.build(this.midCradle); g.add(this.midCradle);
     const glass = new Mesh(new RoundedBoxGeometry(D.w - 0.006, D.h - 0.06, D.d - 0.006, 2, 0.003), m.glass);
     glass.position.set(D.x, F + 0.0725, D.z); glass.renderOrder = 3; g.add(glass);
     this.dispenser = g; this.stage.add(g);
@@ -220,7 +218,8 @@ export class ArenaView {
   }
 
   #balls() {
-    const geo = new SphereGeometry(BALL_BASE, 36, 24);
+    const geo = new SphereGeometry(BALL.radius, 36, 24);
+    this.ballShapes = [geo, new SphereGeometry(BALL.radius, 72, 48)]; // the finer one for balls you hold at real size
     this.ballMesh = new InstancedMesh(geo, this.mat.ball, this.sim.balls.length + 6);
     this.ballMesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.ballMesh.frustumCulled = false; this.ballMesh.matrixAutoUpdate = false;
@@ -278,6 +277,12 @@ export class ArenaView {
   /** @param {boolean} scoreboard keep the scoreboard over a hoop that stands alone, for timed games */
   setHoopOnly(on, scoreboard) { this.stage.visible = !on; this.scoreGroup.visible = !on || scoreboard; }
 
+  /** Things that must not grow with the arena: ball smoothness goes up, the menu button keeps its real size. */
+  setScale(scale, loose) {
+    this.ballMesh.geometry = this.heldMesh.geometry = this.ballShapes[scale > ARENA.courtScale ? 1 : 0];
+    this.menuButton.scale.setScalar(loose ? 1 / scale : 1);
+  }
+
   /** On the deck, or at `at` (arena-local) when there is no deck. */
   placeMenuButton(at) {
     const B = MENU_BUTTON;
@@ -299,11 +304,9 @@ export class ArenaView {
   update(dt, arenaInverse, menuPress) {
     const { sim } = this;
     let held = 0, n = 0; // only balls in play are sent to the GPU
-    const size = BALL.radius / BALL_BASE;
     for (const b of sim.balls) {
       if (b.state === 'pool') continue;
-      // A big ball leaves the dispenser at the size of its outlet and swells to full size.
-      let k = b.state === 'parked' ? Math.min(size, 0.95 + Math.max(0, b.serveT - 0.25) * 1.2) : size;
+      let k = b.landed > FADE.start ? Math.max(0.02, (FADE.end - b.landed) / (FADE.end - FADE.start)) : 1;
       if (sim.hoopOnly) k *= b.state === 'parked' ? Math.max(0.05, b.serveT) : b.state === 'live' && b.vel.y < 0 ? Math.min(1, Math.max(0.02, (b.renderPos.y - b.sink) / 0.1)) : 1;
       m4.compose(p.copy(b.renderPos), q.copy(b.renderQuat), s.set(k, k, k));
       if (b.held && this.heldOpacity > 0 && held < 2) this.heldMesh.setMatrixAt(held++, m4);
@@ -315,7 +318,6 @@ export class ArenaView {
     this.heldMesh.count = held; this.heldMesh.visible = held > 0;
     this.heldMesh.material.opacity = this.heldOpacity;
     if (held) this.heldMesh.instanceMatrix.needsUpdate = true;
-    this.midCradle.visible = !sim.wideCradles;
     if (this.stage.visible) updateBallUniforms(this.uniforms, sim, arenaInverse);
     this.net.update();
     this.led.update(dt);

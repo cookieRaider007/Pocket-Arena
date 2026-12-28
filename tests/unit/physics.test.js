@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { PhysicsWorld } from '../../src/physics/PhysicsWorld.js';
 import { Simulation } from '../../src/game/Simulation.js';
 import { shotVelocity } from '../../src/physics/ballistics.js';
-import { HOOP, BALL, ARENA, BOARD } from '../../src/core/layout.js';
+import { HOOP, BALL, ARENA, BOARD, REAL_SCALE } from '../../src/core/layout.js';
 
 const DT = 1 / 72;
 const zero = { x: 0, y: 0, z: 0 };
@@ -247,42 +247,10 @@ describe('replenishment', () => {
   });
 });
 
-describe('ball size', () => {
-  afterEach(() => sim.setBallSize(1));
-  it('scores, never sticks and never tunnels at every size', () => {
-    let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (const k of [1.2, 1.35, 1.5]) {
-      sim.setBallSize(k);
-      let made = 0, clean = 0, stuck = 0, stretch = 0;
-      log.score.length = 0;
-      launch(start, shotVelocity(start, HOOP.center, sim.physics.g)); run(2.5);
-      expect(log.score.length, `perfect shot at ${k}`).toBe(1); expect(log.score[0].swish).toBe(true); sim.resetAll();
-      for (let i = 0; i < 120; i++) {
-        log.score.length = 0;
-        const from = { x: (rnd() - 0.5) * 0.3, y: 0.14 + rnd() * 0.12, z: 0.15 + rnd() * 0.18 }, v = shotVelocity(from, HOOP.center, sim.physics.g), e = () => 1 + (rnd() - 0.5) * 0.08;
-        const b = launch(from, { x: v.x * e(), y: v.y * e(), z: v.z * e() }, { x: rnd() * 30, y: 0, z: 0 });
-        run(2.4, () => { stretch = Math.max(stretch, sim.net.maxStretch()); expect(b.state === 'pool' || b.pos.y > ARENA.floorY - 0.01 || Math.abs(b.pos.x) > 0.3 || Math.abs(b.pos.z) > 0.2).toBe(true); });
-        made += log.score.length; if (log.score[0]?.swish) clean++;
-        expect(log.score.length).toBeLessThanOrEqual(1);
-        if (b.state === 'live' && b.pos.y > ARENA.floorY + 0.08 && b.restTime > 0.4) stuck++;
-        sim.resetAll();
-      }
-      console.log(`size ${k}: ${made}/120 made, ${clean} clean, ${stuck} stuck, net stretch ${stretch.toFixed(2)}`);
-      expect(made).toBeGreaterThan(15); expect(stuck).toBe(0); expect(stretch).toBeLessThan(2);
-    }
-  }, 60000);
-  it('ready balls do not overlap, and sit on their rings', () => {
-    sim.serving = true; sim.setBallSize(1.5); run(1.5);
-    const balls = sim.slots.map((s) => s.ball); expect(balls.length).toBe(2); expect(balls.every(Boolean)).toBe(true);
-    expect(Math.abs(balls[0].pos.x - balls[1].pos.x)).toBeGreaterThan(BALL.radius * 2);
-    sim.setBallSize(1); run(1.5); expect(sim.slots.length).toBe(3);
-  });
-});
-
 describe('board and ring only', () => {
-  afterEach(() => { sim.setHoopOnly(false); sim.setBallSize(1); });
+  afterEach(() => { sim.physics.setRoomFloor(null); sim.setHoopOnly(false); sim.physics.setGravity(9.81, 1); });
   it('scores, lets misses fall away instead of bouncing, and brings a ball back', () => {
-    sim.setBallSize(1.5); sim.setHoopOnly(true, false); sim.serving = true; run(1);
+    sim.setHoopOnly(true, false); sim.serving = true; run(1);
     expect(sim.slots.length).toBe(1);
     const spot = { x: 0.1, y: -0.2, z: 0.9 }; sim.configure({ spawnAt: spot }); run(0.1);
     const waiting = sim.slots[0].ball; expect(waiting.pos.z).toBeCloseTo(spot.z, 3);
@@ -291,7 +259,31 @@ describe('board and ring only', () => {
     launch(spot, shotVelocity(spot, HOOP.center, sim.physics.g)); run(2.5); expect(log.score.length).toBe(1);
     const b = launch({ x: 0, y: 0.1, z: 0.2 }, { x: 0.6, y: 1, z: -0.2 }); run(1.5);
     expect(b.state).toBe('pool'); expect(impacts.every((s) => s === 'rim' || s === 'board')).toBe(true); off();
-    sim.setHoopOnly(false); sim.serving = true; run(1.5); expect(sim.slots.length).toBe(2);
+    sim.setHoopOnly(false); sim.serving = true; run(1.5); expect(sim.slots.length).toBe(3);
     const c = launch({ x: 0, y: 0.2, z: 0.1 }, { x: 0, y: 0, z: 0 }); run(1.5); expect(c.pos.y).toBeGreaterThan(ARENA.floorY); // the floor is back
   });
+
+  it('plays at real size: true dimensions, honest scoring, a floor to bounce on', () => {
+    const K = REAL_SCALE, m = (x) => x / K; // real metres to arena units
+    expect(BALL.radius * 2 * K).toBeCloseTo(0.24, 2); expect(HOOP.inner * 2 * K).toBeGreaterThan(0.44); expect(HOOP.inner * 2 * K).toBeLessThan(0.48);
+    sim.setHoopOnly(true, false); sim.physics.setGravity(9.81, K); sim.configure({ maxSpeed: 12 });
+    const floor = HOOP.center.y - m(1.6); sim.physics.setRoomFloor(floor);
+    // A ball dropped from 1.8 m (measured to its underside) should come back to about 1.1 m or a little more.
+    const d = launch({ x: 0.3, y: floor + m(1.8) + BALL.radius, z: 0.3 }, zero); let low = false, top = 0;
+    run(1.6, () => { if (d.vel.y > 0) low = true; if (low) top = Math.max(top, (d.pos.y - BALL.radius - floor) * K); });
+    expect(top).toBeGreaterThan(0.95); expect(top).toBeLessThan(1.5); run(2); expect(d.state).toBe('pool');
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), e = () => 1 + (rnd() - 0.5) * 0.08;
+    let made = 0, stretch = 0; const speeds = [];
+    for (let i = 0; i < 100; i++) {
+      log.score.length = 0;
+      const from = { x: m((rnd() - 0.5) * 1.2), y: HOOP.center.y - m(0.2 + rnd() * 0.5), z: HOOP.center.z + m(1.2 + rnd() * 1.2) }, v = shotVelocity(from, HOOP.center, sim.physics.g);
+      speeds.push(Math.hypot(v.x, v.y, v.z) * K);
+      const k = i < 10 ? () => 1 : e, b = launch(from, { x: v.x * k(), y: v.y * k(), z: v.z * k() }, { x: 8, y: 0, z: 0 });
+      run(7, () => { stretch = Math.max(stretch, sim.net.maxStretch()); if (b.state !== 'pool' && b.pos.y <= floor) throw new Error(`below the floor: ${JSON.stringify([i, b.pos, b.vel, floor, b.landed])}`); });
+      expect(log.score.length).toBeLessThanOrEqual(1); if (i < 10) expect(log.score.length, `perfect shot ${i}`).toBe(1);
+      expect(b.state).toBe('pool'); made += log.score.length; sim.resetAll();
+    }
+    console.log(`real size: ${made}/100, speeds ${Math.min(...speeds).toFixed(1)}-${Math.max(...speeds).toFixed(1)} m/s, stretch ${stretch.toFixed(2)}, bounce ${top.toFixed(2)} m`);
+    expect(made).toBeGreaterThan(40); expect(stretch).toBeLessThan(2);
+  }, 60000);
 });

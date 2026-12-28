@@ -11,7 +11,7 @@ export class Toasts {
       mesh.visible = false; mesh.renderOrder = 8; parent.add(mesh);
       return { canvas, ctx: canvas.getContext('2d'), texture, mesh, t: 9, life: 1 };
     });
-    this.i = 0;
+    this.i = 0; this.fit = 1; // smaller relative to a big hoop
   }
   show(text, { sub = '', color = '#fff1d6', y = 0.345, z = -0.03, life = 1.1, size = 1 } = {}) {
     const k = this.items[this.i = (this.i + 1) % this.items.length], { ctx: c } = k;
@@ -28,7 +28,7 @@ export class Toasts {
       if (f >= 1) { k.mesh.visible = false; continue; }
       k.mesh.position.y = k.y + 0.03 * (1 - (1 - f) ** 2);
       k.mesh.material.opacity = Math.min(1, f * 12) * (1 - Math.max(0, (f - 0.65) / 0.35));
-      k.mesh.scale.setScalar(k.size * (0.85 + 0.15 * Math.min(1, f * 9)));
+      k.mesh.scale.setScalar(k.size * this.fit * (0.85 + 0.15 * Math.min(1, f * 9)));
     }
   }
 }

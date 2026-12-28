@@ -300,7 +300,7 @@ test('controllers: switch over, throw, trigger shot, menu button', async (p) => 
 const palmPush = `async (v, steps = [0.15, 0.35, 0.6, 0.85, 1, 1, 1, 1, 0.7, 0.4, 0.15, 0, 0, 0]) => {
   let p = [...window.__wrist]; await rig.tick(steps.length, (i) => { p = p.map((x, j) => x + (v[j] * steps[i]) / 72); rig.hand('right', p, window.__pose, 'wrist'); }); window.__wrist = p; }`;
 const palmSetup = (p, o = {}) => p.evaluate(async (o) => {
-  const a = pocketArena; a.set('ballSize', o.size ?? 1); a.set('hold', 'palm'); if (o.mode) a.set('mode', o.mode); if (o.guide) a.set('guide', true);
+  const a = pocketArena; a.setSize(o.size ?? 1); a.set('hold', 'palm'); if (o.mode) a.set('mode', o.mode); if (o.guide) a.set('guide', true);
   xrDevice.hands.right.poseId = 'open';
   await rig.tick(60); rig.events = [];
   // Palm up in front of the arena, and still: a ball comes to it.
@@ -309,7 +309,7 @@ const palmSetup = (p, o = {}) => p.evaluate(async (o) => {
 }, o);
 
 test('palm hold: a ball comes to the open hand, stays through slow moves, drops when tipped', async (p) => {
-  await enter(p); ok(await palmSetup(p, { size: 1.5 }), 'no ball came to the open palm');
+  await enter(p); ok(await palmSetup(p, { size: 6.7 }), 'no ball came to the open palm');
   await snap(p, 'palm-hold');
   const r = await p.evaluate(async (push) => {
     const a = pocketArena, act = a.actors.right, b = act.ball, move = eval(`(${push})`), out = {};
@@ -319,25 +319,25 @@ test('palm hold: a ball comes to the open hand, stays through slow moves, drops 
     rig.hand('right', __wrist, 'play', 'wrist'); await rig.tick(40); out.dropped = !act.holding; out.shots = rig.count('shot');
     return out;
   }, palmPush);
-  ok(r.kept && r.keptAway && r.dropped && r.above && r.shots === 0 && r.gap > 0.03 && r.gap < 0.06, JSON.stringify(r));
+  ok(r.kept && r.keptAway && r.dropped && r.above && r.shots === 0 && r.gap > 0.11 && r.gap < 0.16, JSON.stringify(r));
 });
 
 test('palm shot: leaves as the hand slows, with the speed of the push, and can score', async (p) => {
   await enter(p); const out = [];
-  for (const size of [1, 1.5]) for (const k of [0.94, 1, 1.06]) {
+  for (const size of [1, 6.7]) for (const k of [0.94, 1, 1.06]) {
     ok(await palmSetup(p, { size }), 'no ball in palm');
     out.push(await p.evaluate(async ([push, k]) => {
       const a = pocketArena, act = a.actors.right, b = act.ball, move = eval(`(${push})`), g = a.sim.physics.g;
-      const from = [b.pos.x, b.pos.y, b.pos.z], H = [0, 0.272, -0.1], T = 0.5; let v = null;
+      const from = [b.pos.x, b.pos.y, b.pos.z], H = [0, 0.272, -0.1], K = a.placement.scale, gain = 1 + 0.25 * (K - 1) / 5.7, T = K > 2 ? 0.85 : 0.5; let v = null;
       // The ball leaves about 7 frames of travel into the push.
-      let at = from; for (let i = 0; i < 4; i++) { v = H.map((h, j) => (h - at[j]) / T); v[1] += (g * (T + 1 / 1440)) / 2; v = v.map((x) => x * (1 + 0.02 * T)); at = from.map((x, j) => x + (v[j] * 7.6) / 72); }
+      let at = from; for (let i = 0; i < 4; i++) { v = H.map((h, j) => (h - at[j]) / T); v[1] += (g * (T + 1 / 1440)) / 2; v = v.map((x) => x * (1 + 0.02 * T)); at = from.map((x, j) => x + (v[j] * 7.6) / 72 / gain); }
       let got = null, off = a.sim.on('shot', (e) => { got = { ...e.ball.vel, kind: e.shot.kind }; });
-      await move(v.map((x) => x * k)); off(); rig.away(); await rig.tick(110);
-      return { k, want: Math.hypot(...v) * k, got: got && Math.hypot(got.x, got.y, got.z), kind: got?.kind, score: rig.count('score') };
+      await move(v.map((x) => (x * k * K) / gain)); off(); rig.away(); await rig.tick(110);
+      return { k, want: Math.hypot(...v) * k * K, got: got && Math.hypot(got.x, got.y, got.z) * K, kind: got?.kind, score: rig.count('score') };
     }, [palmPush, k])); out.at(-1).size = size;
   }
-  ok(out.every((o) => o.kind === 'palm' && Math.abs(o.got / o.want - 1) < 0.12), JSON.stringify(out)); ok(out.some((o) => o.score && o.size === 1) && out.some((o) => o.score && o.size === 1.5), `none scored ${JSON.stringify(out)}`);
-  return out.map((o) => `${o.size * 100}%: ${o.got.toFixed(2)}/${o.want.toFixed(2)}${o.score ? ' scored' : ''}`).join(', ');
+  ok(out.every((o) => o.kind === 'palm' && Math.abs(o.got / o.want - 1) < 0.12), JSON.stringify(out)); ok(out.some((o) => o.score && o.size === 1) && out.some((o) => o.score && o.size === 6.7), `none scored ${JSON.stringify(out)}`);
+  return out.map((o) => `${o.size}x: ${o.got.toFixed(2)}/${o.want.toFixed(2)}${o.score ? ' scored' : ''}`).join(', ');
 });
 
 test('bigger ball has no assist or guide, and the normal ball keeps both', async (p) => {
@@ -348,9 +348,9 @@ test('bigger ball has no assist or guide, and the normal ball keeps both', async
   ok(normal.arc && normal.styles === 3 && back.mode === 'assisted', JSON.stringify([normal, back]));
 });
 
-test('fingertip throw and controller trigger work with the biggest ball', async (p) => {
-  await enter(p); await p.evaluate(async () => { pocketArena.set('ballSize', 1.5); await rig.tick(60); });
-  ok(await pickUp(p, [0.02, 0.9, -0.12]), 'big ball was not picked up');
+test('fingertip throw and controller trigger work with the biggest court', async (p) => {
+  await enter(p); await p.evaluate(async () => { pocketArena.setSize(2.2); await rig.tick(60); });
+  ok(await pickUp(p, [0.02, 0.95, -0.12]), 'big ball was not picked up');
   const r = await p.evaluate(async () => {
     const a = pocketArena, C = xrDevice.controllers.right, out = {}; rig.pinch('right', 0); await rig.tick(12); out.free = !a.actors.right.holding; rig.away(); await rig.tick(80);
     xrDevice.primaryInputMode = 'controller'; await rig.tick(10); const w = rig.world(rig.ready().pos); C.position.set(w[0], w[1], w[2] + 0.05); C.quaternion.set(0, 0, 0, 1); await rig.tick(5);
@@ -363,9 +363,9 @@ test('board and ring only: place it far away, shoot from the palm, miss, menu bu
   await enter(p);
   const r = await p.evaluate(async () => {
     const a = pocketArena, out = {}, P = a.placement, draw = async () => { rig.draw = true; await rig.tick(1); rig.draw = false; return a.renderer.info.render.triangles; };
-    const full = await draw(); a.set('ballSize', 1.4); a.set('arena', 'hoop'); await rig.tick(80); out.saving = 1 - (await draw()) / full;
-    a.beginPlacement(); a.nudge({ distance: 0.8, height: 0.2 }); await rig.tick(60); const y0 = P.position.y + 0.272 * P.scale; a.nudge({ scale: 0.6 }); await rig.tick(60);
-    out.ringMoved = Math.abs(P.position.y + 0.272 * P.scale - y0); await a.endPlacement(); await rig.tick(80);
+    const full = await draw(); a.setSize(1.4); a.set('arena', 'hoop'); await rig.tick(80); out.saving = 1 - (await draw()) / full;
+    a.beginPlacement(); a.nudge({ distance: 0.8, height: 0.2 }); await rig.tick(60); const y0 = P.ring(); a.nudge({ scale: 0.6 }); await rig.tick(60);
+    out.ringMoved = P.ring().distanceTo(y0); await a.endPlacement(); await rig.tick(80);
     out.hoop = P.position.distanceTo(a.head); const near = (q) => Math.hypot(...rig.world(q).map((x, i) => x - a.head.getComponent(i)));
     out.ball = near(rig.ready().pos); out.button = near(a.view.menuButton.position); out.scoreboard = a.view.scoreGroup.visible;
     rig.events = []; const b = rig.ready(); a.sim.grab(b, 't'); a.sim.release(b, { x: 0.5, y: 0.9, z: -0.6 }, { x: 0, y: 0, z: 0 }); await rig.tick(150);
@@ -376,8 +376,32 @@ test('board and ring only: place it far away, shoot from the palm, miss, menu bu
   });
   ok(r.saving > 0.4 && r.ringMoved < 0.004 && r.hoop > 1.2 && r.ball < 0.65 && r.button < 0.7 && !r.scoreboard && r.gone && r.miss === 1 && r.back && r.menu && r.clock, JSON.stringify(r));
   await snap(p, 'hoop-only');
-  await p.evaluate(async () => { pocketArena.set('arena', 'full'); await rig.tick(60); }); ok(await p.evaluate(() => pocketArena.sim.slots.length === 2 && pocketArena.view.stage.visible), 'the arena did not come back');
+  await p.evaluate(async () => { pocketArena.set('arena', 'full'); pocketArena.setSize(1); await rig.tick(60); }); ok(await p.evaluate(() => pocketArena.sim.slots.length === 3 && pocketArena.view.stage.visible), 'the arena did not come back');
   return `${Math.round(r.saving * 100)}% fewer triangles`;
+});
+
+test('size: everything grows together to a real ball and hoop, and is remembered', async (p) => {
+  await enter(p);
+  const r = await p.evaluate(async () => {
+    const a = pocketArena, P = a.placement, out = {}, state = () => ({ court: a.view.stage.visible, g: a.sim.physics.g * P.scale, hold: a.hold, styles: 0 });
+    a.openMenu(); a.openPage('ball'); await rig.tick(5); const choose = (k) => a.panel.widgets.find((w) => w.type === 'choice' && w.options.some((o) => o[1] === 'Real')).set(k);
+    const y = P.position.y; choose(2); await rig.tick(3); out.desk = state(); out.table = Math.abs(P.position.y - y);
+    a.setSize(1); a.panel.widgets.find((w) => w.options?.[1]?.[0] === 'palm').set('palm'); await rig.tick(3); out.palmBall = 0.036 * P.scale;
+    choose(6.7); await rig.tick(3); out.real = state(); a.closeMenu(); await rig.tick(90);
+    const near = (q) => Math.hypot(...rig.world(q).map((x, i) => x - a.head.getComponent(i))), ring = P.ring(); out.ringUp = ring.y - a.head.y; out.ringAway = Math.hypot(ring.x - a.head.x, ring.z - a.head.z);
+    const b = rig.ready(); out.ball = near(b.pos); out.button = near(a.view.menuButton.position); out.buttonSize = a.view.menuButton.scale.x * P.scale;
+    const heights = []; a.sim.grab(b, 't'); a.sim.release(b, { x: 0.08, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }); await rig.tick(100, () => { if (b.state === 'live') heights.push(rig.world(b.pos)[1]); });
+    const hit = heights.findIndex((h, i) => i && heights[i + 1] > h); out.lowest = heights[hit]; out.bounced = Math.max(...heights.slice(hit)) - out.lowest; await rig.tick(200); out.back = b.state !== 'live' && !!rig.ready();
+    const M = a.view.menuButton.position, k = 1 / P.scale; for (let i = 0; i < 20; i++) { rig.hand('left', rig.world({ x: M.x, y: M.y + (0.05 - i * 0.003) * k, z: M.z }), 'play', 'index-tip'); await rig.tick(1); }
+    out.menu = a.panel.open; a.closeMenu(); rig.away(); out.ring = ring.toArray(); return out;
+  });
+  ok(r.palmBall > 0.12, `palm ball ${r.palmBall}`); ok(r.desk.court && r.table < 1e-6 && !r.real.court && r.real.hold === 'palm' && Math.abs(r.real.g - 9.81) < 0.01, JSON.stringify(r));
+  ok(r.ringUp > 0.1 && r.ringUp < 0.4 && r.ringAway > 1.3 && r.ringAway < 1.9 && r.ball < 0.75 && r.button < 0.7 && Math.abs(r.buttonSize - 1) < 1e-6, JSON.stringify(r));
+  ok(Math.abs(r.lowest - 0.12) < 0.05 && r.bounced > 0.3 && r.back && r.menu, `floor ${JSON.stringify(r)}`);
+  await p.evaluate(async () => { await rig.tick(20); await pocketArena.exitXR(); await rig.tick(5); }); await p.waitForFunction(() => !document.getElementById('enter').disabled, null, { polling: 50 }); await enter(p);
+  const again = await p.evaluate(() => [pocketArena.placement.scale, pocketArena.placement.ring().y]);
+  ok(Math.abs(again[0] - 6.7) < 1e-6 && Math.abs(again[1] - r.ring[1]) < 0.02, `not remembered ${JSON.stringify([again, r.ring])}`);
+  return `ring ${(r.ringAway).toFixed(2)} m away, ${(r.ringUp * 100).toFixed(0)} cm above the eyes, bounce ${r.bounced.toFixed(2)} m`;
 });
 
 test('Quest browser starts light, and a chosen preset is kept', async (p) => {

@@ -2,6 +2,17 @@
 
 Versions follow semantic versioning. Saves carry a schema number, and new settings are filled in so progress survives updates.
 
+## 0.2.0 (2026-12-28)
+
+- **One size for everything.** The size control now grows the ball, ring, net, board and court together. It runs from a 2 cm ball up to real size: a 24 cm ball and a 47 cm ring.
+- Above 1.5 m wide (an 8 cm ball) the court no longer fits a room, so only the board and ring remain.
+- **Choosing Palm grows the ball to 14 cm,** so it fills your hand and you can see it while you shoot. A save from 0.1.1 that used Palm starts at that size.
+- Real size plays like real size: Earth gravity, a slower net, a deeper sound, faster throws allowed, and balls that bounce on your real floor before they fade.
+- The hoop backs away and rises a little as it grows, to stay comfortable from a chair. Move hoop still puts it anywhere, and turning or resizing pivots on the ring.
+- The next ball and the menu button float within reach once the arena is large. The button keeps its real size.
+- Fixed: the arena came back at its original size after you left and re-entered mixed reality.
+- Replaces the ball-only size from 0.1.1. As before, anything above mini size is unassisted.
+
 ## 0.1.1 (2026-12-28)
 
 Fixed

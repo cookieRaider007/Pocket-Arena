@@ -50,7 +50,7 @@ export class PhysicsWorld {
     this.surfaceOf = new Map();
     this.dispenserColliders = [];
     this.stage = []; // everything except the hoop: switched off for "board and ring only"
-    this.hoopOnly = false; this.side = 1; this.deskWanted = true;
+    this.hoopOnly = false; this.roomFloor = null; this.side = 1; this.deskWanted = true;
     this.#buildStatics();
   }
 
@@ -131,7 +131,17 @@ export class PhysicsWorld {
     for (const d of this.dispenserColliders) d.c.setEnabled(d.side === side && !this.hoopOnly);
   }
 
-  setDeskEnabled(on) { this.deskWanted = on; this.desk.setEnabled(on && !this.hoopOnly); }
+  setDeskEnabled(on) { this.deskWanted = on; this.#floor(); }
+
+  /** With a big hoop, let balls bounce off the real floor. @param {number|null} y arena-local height */
+  setRoomFloor(y) { this.roomFloor = y; this.#floor(); }
+
+  #floor() {
+    const y = this.roomFloor;
+    this.desk.setRestitution(y === null ? SURFACES.desk.restitution : 0.93);
+    this.desk.setTranslationWrtParent({ x: 0, y: (y ?? 0) - 0.05, z: 0 });
+    this.desk.setEnabled(y !== null || (this.deskWanted && !this.hoopOnly));
+  }
 
   /** Board and ring only: nothing else is left for a ball to hit. */
   setHoopOnly(on, scoreboard = !on) {
@@ -155,9 +165,6 @@ export class PhysicsWorld {
     this.surfaceOf.set(collider.handle, 'ball');
     return { body, collider };
   }
-
-  /** Match a ball's collider to the current BALL.radius. */
-  resizeBall(collider) { collider.setRadius(BALL.radius); collider.setMassProperties(...shell()); }
 
   setBallFilter(collider, filter) { collider.setCollisionGroups(groups(G.BALL, filter)); }
 

@@ -6,24 +6,30 @@
  * Rendering, physics, scoring and input all read from this one file, so what you
  * see is always what the ball hits.
  */
-export const VERSION = '0.1.1';
+export const VERSION = '0.2.0';
+
+/** Arena scale at which the ball is 24 cm across: the ring, net and board then have real dimensions too. */
+export const REAL_SCALE = 6.7;
+
+/** Scale at which the ball is 14 cm across and fills an open hand, so you can see it while you shoot from the palm. */
+export const HAND_SIZE = 4;
 
 export const ARENA = {
   width: 0.70,
   depth: 0.45,
   floorY: 0.032, // top of the hardwood
   minScale: 0.5,
-  maxScale: 2.2,
+  maxScale: REAL_SCALE,
+  courtScale: 2.2, // beyond this (1.5 m wide) the court no longer fits a room, so only board and ring remain
 };
 
 /** Physics step in seconds, and air drag on a ball. Aim maths uses both so predictions match the simulation. */
 export const STEP = 1 / 240;
 export const DRAG = 0.04;
 
-/** `radius` is live: the ball size setting changes it through Simulation.setBallSize. */
-export const BALL_BASE = 0.018;
-export const BALL = { radius: BALL_BASE, mass: 0.012 };
-export const BALL_SIZE = { min: 1, max: 1.5 }; // at 1.5 the ball still clears the rim by 8 mm all round
+export const BALL = { radius: 0.018, mass: 0.012 };
+/** How far a scale is on the way from miniature (0) to real size (1). */
+export const realness = (scale) => Math.min(1, Math.max(0, (scale - 1) / (REAL_SCALE - 1)));
 /** Height of a ball's centre above the ring it rests on. */
 export const seat = (ring) => Math.sqrt(BALL.radius ** 2 - ring ** 2) - 0.0012;
 

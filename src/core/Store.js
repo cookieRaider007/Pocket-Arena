@@ -1,4 +1,4 @@
-import { VERSION } from './layout.js';
+import { HAND_SIZE, VERSION } from './layout.js';
 
 const KEY = 'pocket-arena';
 const SCHEMA = 1;
@@ -8,13 +8,13 @@ export const DEFAULTS = {
   settings: {
     mode: 'natural',        // natural | flick | assisted
     sensitivity: 1, limit: 5, assist: 0.65, flickAssist: 0.55, trajectory: true, gravity: 7.5,
-    ballSize: 1, hold: 'fingers', heldBall: 'through', guide: false, arena: 'full', // arena: full | hoop; hold: fingers | palm
+    hold: 'fingers', heldBall: 'through', guide: false, arena: 'full', // arena: full | hoop; hold: fingers | palm
     hand: 'right', gripEase: 1, menuWindow: 0.5, handView: 'real', collisions: true,
     spawn: 'cradle', respawn: 0.45, onTable: true,
     master: 0.8, effects: 1, crowd: 0.6, ui: 0.7, mute: false,
     preset: 'balanced', fps: 72, resolution: 1, foveation: 0.6, reflections: true, depth: false, dev: false, tuned: false,
   },
-  placement: { scale: 1, height: null, distance: 0.68, yaw: 0, anchor: null, locked: true },
+  placement: { scale: 1, height: null, distance: 0.68, yaw: 0, ringDistance: null, ringHeight: null, anchor: null, locked: true },
   stats: { made: 0, attempts: 0, swishes: 0, points: 0, bestStreak: 0, longest: 0, rushBest: 0, rushGames: 0, playSeconds: 0 },
 };
 
@@ -47,6 +47,10 @@ export class Store {
     let raw = null;
     try { raw = JSON.parse(storage?.getItem(KEY) ?? 'null'); } catch { /* unreadable save: start clean */ }
     const d = mergeSave(structuredClone(DEFAULTS), raw);
+    // 0.1.1 grew the ball alone. Now everything grows together, so carry that size over to the whole arena.
+    const old = raw?.settings?.ballSize;
+    if (typeof old === 'number' && old > 1 && old <= 1.5) d.placement.scale *= old;
+    if (typeof old === 'number' && d.settings.hold === 'palm') d.placement.scale = Math.max(d.placement.scale, HAND_SIZE);
     d.schema = SCHEMA; d.version = VERSION;
     this.settings = d.settings; this.placement = d.placement; this.stats = d.stats;
     this.timer = 0;

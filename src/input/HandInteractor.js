@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import { BALL } from '../core/layout.js';
+import { BALL, realness } from '../core/layout.js';
 import { G } from '../physics/PhysicsWorld.js';
 import { BALL_FILTER } from '../physics/PhysicsWorld.js';
 import { segDistance } from '../physics/HandColliders.js';
@@ -118,7 +118,7 @@ export class HandInteractor {
         // The other hand may steady a ball without stealing it, so taking it over needs a pinch.
         if (b.held && !pinchStart) continue;
         const gap = c.distanceTo(b.pos);
-        if (gap < 0.03 * u && (hand.palmNormal.y > 0.3 || this.#openness() < 1.1) && gap < bestD) { best = b; bestD = gap; }
+        if (gap < 0.03 * u + 0.3 * BALL.radius * realness(sim.physics.scale) && (hand.palmNormal.y > 0.3 - 0.6 * realness(sim.physics.scale) || this.#openness() < 1.1) && gap < bestD) { best = b; bestD = gap; }
       }
       const pinchD = hand.pinchLocal.distanceTo(b.pos);
       if (pinchD > BALL.radius + 0.05 * u) continue;
@@ -256,16 +256,16 @@ export class HandInteractor {
     this.est.push(t, c, q, hand.stable > 0.03);
     n.set(0, -1, 0).applyQuaternion(q);
     const scale = sim.physics.scale;
-    const shot = this.palmShot.update(t, dt, c, n, { g: sim.physics.g, scale, sensitivity: o.sensitivity });
+    const shot = this.palmShot.update(t, dt, c, n, { g: sim.physics.g, scale, sensitivity: o.sensitivity * o.palmGain });
     if (o.suppressed || hand.stable < 0.05 || this.heldFor < this.takeTime + 0.1) return;
 
     if (shot) {
       const r = this.est.estimate({ spike: 9 * u, deadzone: 0.14 * u, lag: shot.lag, width: 0.02 });
       if (!r.used) return;
-      r.vel.multiplyScalar(o.sensitivity);
+      r.vel.multiplyScalar(o.sensitivity * o.palmGain);
       if (o.mode === 'assisted') helpShot(r.vel, this.pos, o.assist, sim.physics.g);
       if (r.vel.length() > o.limit * u) r.vel.setLength(o.limit * u);
-      this.#release(r.vel, backspin(r.vel, 8 + Math.min(1, (r.speed * scale) / 2) * 14), 'palm');
+      this.#release(r.vel, backspin(r.vel, 8 + Math.min(1, (r.speed * scale) / 2) * 14), 'palm', G.HAND_L | G.HAND_R);
       return;
     }
     const tipped = n.y < -0.5 && this.#openness() > 1.15 && this.palmShot.v.length() * scale < 0.6;
@@ -273,8 +273,9 @@ export class HandInteractor {
     if (this.downFor > 0.2) this.#drop();
   }
 
-  #release(vel, ang, kind) {
+  #release(vel, ang, kind, clear = this.bit) {
     const b = this.ball;
+    b.blockedHands = clear; // a hand steadying the ball must not deflect the shot either
     this.sim.release(b, vel, ang, kind);
     this.#forget();
     this.cool = 0.2; this.upFor = 0;

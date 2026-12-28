@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, AmbientLight, CylinderGeometry, DirectionalLight, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from 'three';
-import { ARENA, BALL, BALL_BASE, HOOP, MENU_BUTTON, VERSION } from '../core/layout.js';
+import { ARENA, BALL, HAND_SIZE, HOOP, MENU_BUTTON, VERSION, realness } from '../core/layout.js';
 import { HEADSET, SMALL } from '../core/device.js';
 import { Store, tuneForHeadset } from '../core/Store.js';
 import { PhysicsWorld } from '../physics/PhysicsWorld.js';
@@ -175,7 +175,9 @@ export class App {
       this.inXR = true; this.paused = false; this.blurred = false; this.needPlace = 3; this.anchorReady = false;
       this.reduced = 0; this.slow = 0; this.settled = 2.5;
       document.body.classList.add('xr');
-      this.sim.resetAll(); this.stationHead = null; this.startMode('free', true);
+      this.sim.resetAll(); this.stationHead = null;
+      this.placement.target.scale = this.placement.scale = Math.min(ARENA.maxScale, Math.max(ARENA.minScale, this.store.placement.scale || 1));
+      this.startMode('free', true);
       this.applySettings();
       const id = this.store.placement.anchor;
       if (id) xr.restoreAnchor(id).then((ok) => { this.anchorReady = ok; });
@@ -246,7 +248,7 @@ export class App {
       g.position.copy(this.camera.position).addScaledVector(w, fit); g.quaternion.copy(this.camera.quaternion); return;
     }
     // Towards the arena when it is ahead, otherwise straight ahead, just below eye level.
-    w.subVectors(this.placement.position, this.head).setY(0);
+    w.subVectors(this.hoopOnly ? this.placement.ring(w) : this.placement.position, this.head).setY(0);
     const f = v.copy(this.forward).setY(0).normalize();
     if (w.lengthSq() < 0.01 || w.normalize().dot(f) < 0.6) w.copy(f);
     g.position.copy(this.head).addScaledVector(w, 0.48); g.position.y -= 0.06;
@@ -258,7 +260,7 @@ export class App {
     this.placement.begin(); this.openPage('placement');
     // Keep the controls to one side so the arena stays visible.
     if (this.inXR) {
-      w.subVectors(this.placement.position, this.head).setY(0).normalize();
+      w.subVectors(this.hoopOnly ? this.placement.ring(v) : this.placement.position, this.head).setY(0).normalize();
       const side = v.crossVectors(w, new Vector3(0, 1, 0)).multiplyScalar(-0.31 * this.side);
       this.panel.group.position.copy(this.head).addScaledVector(w, 0.44).add(side); this.panel.group.position.y -= 0.1; this.panel.group.lookAt(this.head);
     } else this.#placePanel();
@@ -278,7 +280,7 @@ export class App {
     this.placement.remember(this.head, this.forward); this.anchorDue = true; this.closeMenu();
   }
   resetArena() {
-    Object.assign(this.store.placement, { scale: 1, height: null, distance: 0.68, yaw: 0 });
+    Object.assign(this.store.placement, { scale: 1, height: null, distance: 0.68, yaw: 0, ringDistance: null, ringHeight: null });
     this.placement.target.scale = 1;
     this.recenter(); this.applySettings();
   }
@@ -290,15 +292,18 @@ export class App {
   applySettings(key) {
     const s = this.store.settings, { sim } = this, { physics } = sim;
     this.side = s.hand === 'left' ? -1 : 1;
-    sim.setBallSize(s.ballSize);
     this.view.heldOpacity = { through: 0.55, solid: 1 }[s.heldBall] ?? 0;
     if (!this.guided) this.view.setLastThrow(null);
-    this.#applyStage(); if (key === undefined || key === 'arena' || key === 'hand') this.stationHead = null;
-    physics.setGravity(s.gravity, this.placement.scale);
+    this.#applyStage(); if (key === undefined || key === 'arena' || key === 'hand' || key === 'size') this.stationHead = null;
+    const { scale } = this.placement; this.appliedScale = scale;
+    physics.setGravity(this.gravity, scale); this.#roomFloor();
+    this.audio.pitch = Math.max(1, scale) ** -0.2; this.toasts.fit = Math.max(1, scale) ** -0.35;
+    this.view.setScale(scale, this.near);
+    this.dev.mesh.scale.setScalar(Math.min(1, 1.4 / scale)); this.dev.mesh.position.x = -0.24 - 0.28 * Math.min(1, 1.4 / scale);
     physics.setDeskEnabled(!this.inXR || s.onTable);
-    sim.configure({ side: this.side, spawn: s.mode === 'flick' ? 'tee' : s.spawn, respawnDelay: s.respawn, maxSpeed: s.limit * 1.2 });
-    sim.slots.forEach((k, i) => { k.guarded = s.mode === 'flick' && i === 0; });
-    this.view.setSide(this.side); this.#placeButton(); this.view.tee.visible = s.mode === 'flick';
+    sim.configure({ side: this.side, spawn: this.near ? 'float' : this.shotMode === 'flick' ? 'tee' : s.spawn, respawnDelay: s.respawn, maxSpeed: this.speedLimit * 1.2 });
+    sim.slots.forEach((k, i) => { k.guarded = this.shotMode === 'flick' && i === 0; });
+    this.view.setSide(this.side); this.#placeButton(); this.view.tee.visible = this.shotMode === 'flick' && !this.near;
     this.view.shadow.visible = !this.inXR || s.onTable;
     this.view.uniforms.uDetail.value = s.reflections && this.reduced < 2 ? 1 : 0;
     this.colliders.enabled = s.collisions;
@@ -311,23 +316,53 @@ export class App {
   }
 
   /** The bigger ball is played with your own throw only: no assisted style, aim help or guide. */
-  get bigBall() { return BALL.radius > BALL_BASE * 1.001; }
-  get shotMode() { const { mode } = this.store.settings; return mode === 'assisted' && this.bigBall ? 'natural' : mode; }
+  get bigBall() { return this.placement.scale > 1.05; }
+  /** Too big for fingertips: the ball rests on the palm, and there is nothing to flick. */
+  get handful() { return this.placement.scale > ARENA.courtScale; }
+  get shotMode() { const { mode } = this.store.settings; return (mode === 'assisted' && this.bigBall) || this.handful ? 'natural' : mode; }
+  get hold() { return this.handful ? 'palm' : this.store.settings.hold; }
+  /** A miniature floats a little, a full-size ball falls as it does on Earth. */
+  get gravity() { const g = this.store.settings.gravity; return g + (9.81 - g) * realness(this.placement.scale); }
+  /** Bigger hoops are further away, so throws may be faster. */
+  get speedLimit() { return this.store.settings.limit * (1 + realness(this.placement.scale)); }
+
+  /** A miniature on a palm is hidden by the hand, so choosing the palm brings the ball up to a size you can see. */
+  chooseHold(hold) {
+    this.set('hold', hold);
+    if (hold === 'palm' && this.placement.target.scale < HAND_SIZE) this.setSize(HAND_SIZE);
+  }
+
+  /** One size for ball, ring, board and court. Usable at any time in the headset. */
+  setSize(scale) {
+    if (!this.inXR || this.needPlace) return;
+    for (const s of SIDES) { this.actors[s].cancel(); this.pads[s].cancel(); }
+    this.xr.clearAnchor(); this.anchorReady = false; // it marks the old position
+    this.placement.resize(scale, this.head); this.sim.clearBalls();
+    this.applySettings('size'); this.resized = 0.6;
+  }
   get guided() { return this.store.settings.guide && !this.bigBall; }
 
-  get hoopOnly() { return this.store.settings.arena === 'hoop'; }
+  get hoopOnly() { return this.store.settings.arena === 'hoop' || this.placement.scale > ARENA.courtScale + 1e-6; }
+  /** The arena is out of comfortable reach, or not there: balls and the menu button come to the player. */
+  get near() { return !!this.inXR && (this.hoopOnly || this.placement.scale > 1.4); }
 
   /** Whole arena, or the board and ring alone. Timed games keep the scoreboard, because it holds the clock. */
   #applyStage() {
     const on = this.hoopOnly, board = !on || this.modeId === 'rush';
     this.sim.setHoopOnly(on, board); this.view.setHoopOnly(on, board);
-    this.placement.hoopOnly = on;
+    this.placement.hoopOnly = this.store.settings.arena === 'hoop';
+  }
+
+  /** Big balls bounce off your real floor, which the headset puts at height zero. */
+  #roomFloor() {
+    const { physics } = this.sim, k = this.placement.scale;
+    const y = this.inXR && this.handful && !this.xr.noFloor ? -this.view.root.position.y / k : null;
+    if (y === null ? physics.roomFloor !== null : physics.roomFloor === null || Math.abs(y - physics.roomFloor) * k > 0.002) physics.setRoomFloor(y);
   }
 
   #placeButton() {
-    const loose = this.hoopOnly;
-    this.view.menuButton.visible = !loose || !!this.inXR; // the page has its own menu button
-    this.view.placeMenuButton(loose && this.inXR && this.stationHead ? this.button : null);
+    this.view.menuButton.visible = this.near ? !!this.stationHead : !this.hoopOnly; // the page has its own menu button
+    this.view.placeMenuButton(this.near && this.stationHead ? this.button : null);
   }
 
   /**
@@ -335,17 +370,18 @@ export class App {
    * hoop is. They stay put until the player or the hoop moves.
    */
   #stations() {
-    if (!this.hoopOnly || this.placement.active || this.needPlace) return;
+    if (!this.near || this.placement.active || this.needPlace) return;
+    this.#roomFloor();
     if (this.stationHead && this.stationHead.distanceTo(this.head) < 0.25) return;
     this.stationHead = (this.stationHead ?? new Vector3()).copy(this.head);
-    const ahead = v.subVectors(this.placement.position, this.head).setY(0), far = ahead.length();
+    const ahead = v.subVectors(this.hoopOnly ? this.placement.ring(w) : this.placement.position, this.head).setY(0), real = realness(this.placement.scale), far = ahead.length();
     if (far < 0.05) ahead.copy(this.forward).setY(0);
     ahead.normalize();
-    const reach = Math.min(0.42, Math.max(0.26, far - 0.2 * this.placement.scale));
+    const reach = Math.min(0.42 + 0.1 * real, Math.max(0.26, far - (this.hoopOnly ? 0.1 : 0.26) * this.placement.scale));
     const spot = (side, forward, down) => new Vector3(-ahead.z * side * this.side, -down, ahead.x * side * this.side).addScaledVector(ahead, forward).add(this.head).applyMatrix4(this.inverse);
-    const { x, y, z } = spot(0.13, reach, 0.34);
+    const { x, y, z } = spot(0.13 + 0.14 * real, reach, 0.34 + 0.05 * real);
     this.sim.configure({ spawnAt: { x, y, z } });
-    this.button.copy(spot(-0.2, reach, 0.42)); this.#placeButton();
+    this.button.copy(spot(-0.2, Math.min(reach, 0.42), 0.42)); this.#placeButton();
   }
 
   pulseAll(k, ms) { for (const s of SIDES) if (this.pads[s].tracked) this.pads[s].pulse(k, ms); }
@@ -381,7 +417,10 @@ export class App {
     this.inverse.copy(view.root.matrixWorld).invert(); this.quatInv.copy(view.root.quaternion).invert();
     if (frame) { this.#stations(); this.#xrInput(dt); }
     placement.update(dt);
-    if (placement.active) { sim.physics.setGravity(this.store.settings.gravity, placement.scale); view.root.updateMatrixWorld(true); this.inverse.copy(view.root.matrixWorld).invert(); }
+    if (this.resized > 0 && (this.resized -= dt) <= 0 && !placement.active) { placement.remember(this.head, this.forward); this.anchorDue = true; }
+    const grown = placement.scale !== this.appliedScale;
+    if (grown) this.applySettings('size');
+    if (placement.active || grown) { view.root.updateMatrixWorld(true); this.inverse.copy(view.root.matrixWorld).invert(); }
 
     const frozen = this.paused || this.blurred || (this.panel.open && this.modeId !== 'free');
     this.frozen = frozen;
@@ -450,7 +489,8 @@ export class App {
 
   #xrInput(dt) {
     const s = this.store.settings, { panel, placement } = this;
-    const opts = { mode: this.shotMode, assist: s.assist, flickAssist: this.bigBall ? 0 : s.flickAssist, unaided: this.bigBall, sensitivity: s.sensitivity, limit: s.limit, gripEase: s.gripEase, hold: s.hold };
+    const opts = { mode: this.shotMode, assist: s.assist, flickAssist: this.bigBall ? 0 : s.flickAssist, unaided: this.bigBall, sensitivity: s.sensitivity, limit: this.speedLimit, gripEase: s.gripEase, hold: this.hold,
+      palmGain: 1 + 0.25 * realness(placement.scale) }; // a full-size ball rolls off the fingertips, which outrun the palm
     let press = 0;
     for (const side of SIDES) {
       const hand = this.hands[side], pad = this.pads[side], actor = this.actors[side], ray = this.rays[side];
@@ -509,19 +549,19 @@ export class App {
     const [x, y] = pad.axes;
     if (!x && !y) return;
     if (side === 'left') this.placement.nudge({ side: x * dt * 0.35, distance: -y * dt * 0.35 }, this.head);
-    else if (Math.abs(x) > Math.abs(y)) this.placement.nudge({ yaw: -x * dt * 1.4 }); else if (pad.down(3)) this.placement.nudge({ scale: -y * dt * 0.6 }); else this.placement.nudge({ height: -y * dt * 0.25 });
+    else if (Math.abs(x) > Math.abs(y)) this.placement.nudge({ yaw: -x * dt * 1.4 }); else if (pad.down(3)) this.placement.nudge({ scale: -y * dt * 0.6 * this.placement.target.scale }); else this.placement.nudge({ height: -y * dt * 0.25 });
   }
 
   /** The red dome on the arena: a fingertip has to come from above and push it down. */
   #menuPoke(side, tip, dt, holding) {
-    const st = (this.menuPress[side] ??= { armed: false, cool: 0 }), B = this.view.menuButton.position, u = 1 / this.placement.scale;
+    const st = (this.menuPress[side] ??= { armed: false, cool: 0 }), B = this.view.menuButton.position, u = 1 / this.placement.scale, k = this.view.menuButton.scale.x;
     st.cool = Math.max(0, st.cool - dt);
-    const d = Math.hypot(tip.x - B.x, tip.z - B.z), h = tip.y - 0.007 * u - (B.y + 0.0075);
-    if (d > MENU_BUTTON.r + 0.006 * u || holding || this.placement.active) { st.armed = false; return 0; }
-    if (h > 0.004) { st.armed = h < 0.06; return 0; }
-    if (h < -0.03) return 0;
-    if (st.armed && h < -0.002 && !st.cool) { st.armed = false; st.cool = 0.9; this.toggleMenu(); }
-    return Math.min(1, -h / 0.004 + 0.4);
+    const d = Math.hypot(tip.x - B.x, tip.z - B.z), h = tip.y - 0.007 * u - (B.y + 0.0075 * k);
+    if (d > MENU_BUTTON.r * k + 0.006 * u || holding || this.placement.active) { st.armed = false; return 0; }
+    if (h > 0.004 * k) { st.armed = h < 0.06 * k; return 0; }
+    if (h < -0.03 * k) return 0;
+    if (st.armed && h < -0.002 * k && !st.cool) { st.armed = false; st.cool = 0.9; this.toggleMenu(); }
+    return Math.min(1, -h / (0.004 * k) + 0.4);
   }
 
   #showAim() {

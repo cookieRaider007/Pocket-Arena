@@ -57,8 +57,11 @@ export class NetSim {
    * @param {number} dt
    * @param {Array<{pos:{x,y,z}, vel:{x,y,z}, held:boolean}>} balls
    * @param {(ball, dvx:number, dvy:number, dvz:number)=>void} push velocity change applied to a ball
+   * @param {number} scale arena scale
    */
-  step(dt, balls, push) {
+  step(seconds, balls, push, scale = 1) {
+    // A net six times longer swings and brakes proportionally slower: same motion, stretched in time.
+    const slow = Math.sqrt(scale), dt = seconds / slow;
     const top = HOOP.center.y + BALL.radius, bottom = HOOP.center.y - NET.length - BALL.radius * 2;
     let touching = false;
     for (const b of balls) {
@@ -99,17 +102,17 @@ export class NetSim {
           pos[j] += (dx / d) * pen; pos[j + 1] += (dy / d) * pen; pos[j + 2] += (dz / d) * pen;
           // Cord grips the leather and is carried along with it.
           const grip = 0.35;
-          pos[j] += b.vel.x * dt * grip; pos[j + 1] += b.vel.y * dt * grip; pos[j + 2] += b.vel.z * dt * grip;
+          pos[j] += b.vel.x * seconds * grip; pos[j + 1] += b.vel.y * seconds * grip; pos[j + 2] += b.vel.z * seconds * grip;
           brake += pen; sx -= dx / d; sz -= dz / d; hits++;
         }
         if (hits && !b.held) {
           const vy = b.vel.y;
           // Drag proportional to speed, vanishing as the ball slows, so nothing can be trapped.
-          const floorSpeed = 0.28;
+          const floorSpeed = 0.28 / slow;
           const k = Math.min(0.9, hits * 1.15 * dt);
           const dvy = vy < -floorSpeed ? (-floorSpeed - vy) * k : 0;
           const lateral = Math.min(1, hits * 1.6 * dt);
-          push(b, -b.vel.x * lateral + (sx / hits) * 0.6 * dt, dvy, -b.vel.z * lateral + (sz / hits) * 0.6 * dt);
+          push(b, -b.vel.x * lateral + (sx / hits) * 0.6 * dt / slow, dvy, -b.vel.z * lateral + (sz / hits) * 0.6 * dt / slow);
         }
       }
     }

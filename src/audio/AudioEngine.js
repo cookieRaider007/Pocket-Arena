@@ -6,7 +6,7 @@ const RATE = 48000;
 const BUS = { bounce: 'effects', table: 'effects', soft: 'effects', rim: 'effects', board: 'effects', swish: 'effects', net: 'effects', serve: 'effects', grab: 'effects', buzzer: 'effects', beep: 'effects', go: 'effects', roll: 'effects', cheer: 'crowd', groan: 'crowd', click: 'ui', hover: 'ui', chime: 'ui' };
 
 export class AudioEngine {
-  constructor() { this.ctx = null; this.buffers = {}; this.voices = []; this.next = 0; this.last = {}; }
+  constructor() { this.ctx = null; this.buffers = {}; this.voices = []; this.next = 0; this.last = {}; this.pitch = 1; }
 
   /** Render every sound ahead of time, so entering XR is never held up by it. */
   prepare() { this.data = synthesise(RATE); }
@@ -96,7 +96,7 @@ export class AudioEngine {
     const k = Math.min(1, strength / 3.2), gain = k ** 1.15;
     const map = { floor: ['bounce', 1.1, 0.92 + k * 0.2], desk: ['table', 0.9, 0.95 + k * 0.15], rim: ['rim', 1.25, 0.97 + k * 0.05], board: ['board', 1.1, 0.95 + k * 0.1], stand: ['soft', 0.8, 1.1], padding: ['soft', 0.9, 1], ball: ['bounce', 0.7, 1.45], hand: ['soft', 0.5, 1.25] };
     const [name, g, r] = map[surface] ?? map.padding;
-    this.play(name, { gain: gain * g * 1.3, rate: r * jitter, pos, gap: 0.028 });
+    this.play(name, { gain: gain * g * 1.3, rate: r * jitter * this.pitch, pos, gap: 0.028 });
   }
 
   suspend() { this.ctx?.suspend().catch(() => {}); }

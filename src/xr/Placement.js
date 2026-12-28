@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import { ARENA, HOOP } from '../core/layout.js';
+import { ARENA, HOOP, realness } from '../core/layout.js';
 
 const UP = new Vector3(0, 1, 0), a = new Vector3(), b = new Vector3();
 const FAR = 3; // metres from the player
@@ -11,6 +11,13 @@ const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
  * It only responds while placement mode is on, so it cannot be knocked out of place in play.
  */
 export class Placement {
+  /** True when only the hoop is there: by choice, or because the court would not fit the room. */
+  get loose() { return this.hoopOnly || this.target.scale > ARENA.courtScale + 1e-6; }
+
+  /** Centre of the ring in the room. */
+  ring(out = new Vector3()) { return out.set(0, HOOP.center.y, HOOP.center.z).multiplyScalar(this.target.scale).applyAxisAngle(UP, this.target.yaw).add(this.target.position); }
+  #ringTo(p) { this.target.position.add(b.copy(p).sub(this.ring(a))); }
+
   constructor(root, saved) {
     this.root = root; this.saved = saved;
     this.position = new Vector3(0, 0, 0); this.yaw = 0; this.scale = clamp(saved.scale || 1, ARENA.minScale, ARENA.maxScale);
@@ -23,12 +30,20 @@ export class Placement {
 
   /** Put the arena in front of the player at a seated, reachable distance. */
   recenter(head, forward, { useSaved = true } = {}) {
-    const f = a.copy(forward).setY(0);
+    const f = new Vector3().copy(forward).setY(0);
     if (f.lengthSq() < 1e-4) f.set(0, 0, -1);
     f.normalize();
-    const d = clamp(useSaved ? this.saved.distance : 0.68, 0.35, FAR);
+    const { ringDistance, ringHeight } = this.saved, real = realness(this.target.scale);
+    const d = clamp(useSaved ? this.saved.distance : 0.68 + 0.225 * Math.max(0, this.target.scale - 1), 0.35, FAR);
     const t = this.target;
     t.yaw = Math.atan2(-f.x, -f.z) + (useSaved ? this.saved.yaw : 0);
+    if (this.loose) {
+      // Seated: a mini hoop just below eye level, a real one a little above it and further away.
+      const p = new Vector3().copy(head).addScaledVector(f, useSaved && ringDistance !== null ? ringDistance : 0.78 + 0.75 * real);
+      p.y = useSaved && ringHeight !== null ? ringHeight : head.y - 0.19 + 0.44 * real;
+      this.#ringTo(p); this.apply(true);
+      return;
+    }
     t.position.copy(head).addScaledVector(f, d);
     t.position.y = useSaved && this.saved.height !== null ? this.saved.height : clamp(head.y - 0.46, 0.2, 1.3);
     const plane = this.surfaceBelow(t.position, 0.3);
@@ -44,11 +59,14 @@ export class Placement {
 
   /** Save the pose relative to the player, because floor coordinates change between sessions. */
   remember(head, forward) {
-    a.subVectors(this.position, head).setY(0);
-    this.saved.distance = clamp(a.length(), 0.35, FAR);
+    if (this.loose) {
+      const r = this.ring(new Vector3());
+      this.saved.ringHeight = r.y; this.saved.ringDistance = clamp(r.sub(head).setY(0).length(), 0.35, FAR);
+    } else this.saved.distance = clamp(a.subVectors(this.position, head).setY(0).length(), 0.35, FAR);
     const facing = Math.atan2(-forward.x, -forward.z);
     this.saved.yaw = clamp(wrap(this.yaw - facing), -0.7, 0.7);
-    this.saved.height = this.position.y; this.saved.scale = this.scale;
+    if (!this.loose) this.saved.height = this.position.y;
+    this.saved.scale = this.scale;
   }
 
   grab(id, pos, yaw) { this.grabs.set(id, { pos: pos.clone(), yaw, yaw0: yaw }); this.#rebase(); }
@@ -62,21 +80,49 @@ export class Placement {
   }
 
   nudge({ height = 0, distance = 0, side = 0, yaw = 0, scale = 0 }, head) {
-    const t = this.target;
-    t.position.y = clamp(t.position.y + height, -0.2, 2);
+    const t = this.target, ring = this.ring();
+    t.position.y += height;
     if (head && (distance || side)) {
-      a.subVectors(t.position, head).setY(0).normalize();
+      a.subVectors(this.loose ? ring : t.position, head).setY(0).normalize();
       t.position.addScaledVector(a, distance).addScaledVector(b.crossVectors(a, UP), side);
     }
-    const before = t.scale;
+    const loose = this.loose, fixed = this.ring();
     t.yaw += yaw; t.scale = clamp(t.scale + scale, ARENA.minScale, ARENA.maxScale);
-    if (this.hoopOnly) t.position.y -= HOOP.center.y * (t.scale - before);
+    if (loose || this.loose) { // turn and grow around the ring
+      fixed.y = clamp(fixed.y, 0.2, 3);
+      this.#ringTo(fixed);
+    } else t.position.y = clamp(t.position.y, -0.2, 2);
     if (this.grabs.size) this.#rebase();
+  }
+
+  /**
+   * Change the size without going into the menu for moving things. A growing court keeps its front
+   * edge where it was and stays on its table; a growing hoop backs away and rises a little.
+   */
+  resize(scale, head) {
+    const t = this.target, cap = ARENA.courtScale, to = clamp(scale, ARENA.minScale, ARENA.maxScale);
+    const step = (k) => {
+      const by = k - t.scale;
+      if (!by) return;
+      if (this.hoopOnly || Math.max(t.scale, k) > cap + 1e-6) {
+        const p = this.ring(), more = realness(k) - realness(t.scale);
+        a.subVectors(p, head).setY(0).normalize();
+        p.addScaledVector(a, 0.75 * more); p.y += (this.hoopOnly ? 0.44 : 0.15) * more;
+        t.scale = k; this.#ringTo(p);
+      } else {
+        t.position.addScaledVector(a.subVectors(t.position, head).setY(0).normalize(), 0.225 * by);
+        t.scale = k;
+      }
+    };
+    if ((t.scale - cap) * (to - cap) < 0) step(cap);
+    step(to);
+    if (this.grabs.size) this.#rebase();
+    this.apply(true);
   }
 
   surfaceBelow(p, reach) {
     let best = null;
-    if (this.hoopOnly) return best;
+    if (this.loose) return best;
     for (const s of this.planes) {
       if (p.x < s.minX - 0.1 || p.x > s.maxX + 0.1 || p.z < s.minZ - 0.1 || p.z > s.maxZ + 0.1) continue;
       const d = Math.abs(p.y - s.y);

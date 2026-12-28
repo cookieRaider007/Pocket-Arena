@@ -1,6 +1,6 @@
 # Pocket Arena
 
-A miniature basketball arena that sits on your real desk, for the Meta Quest 3 browser. Version 0.1.1.
+A miniature basketball arena that sits on your real desk, for the Meta Quest 3 browser. Version 0.2.0.
 
 ## Put it online with GitHub Pages
 
@@ -26,7 +26,7 @@ Any other static host with https works too: upload the contents of `docs`. Mixed
 |---|---|---|
 | Pick up | Pinch the ball, or grip it between thumb and finger | Squeeze near the ball |
 | Natural throw | Swing and open your fingers | Swing and let go of the squeeze |
-| Palm shot (Settings > Ball > Palm) | Turn an open hand up and a ball comes to it. Push up and towards the hoop. Tip your hand over to drop it | Not used |
+| Palm shot (Settings > Size & ball > Palm) | Turn an open hand up and a ball comes to it. Push up and towards the hoop. Tip your hand over to drop it | Not used |
 | Finger flick | Flick the ball off the brass tee | Tap it with the controller |
 | Assisted shot | Pinch anywhere to call a ball, turn or tilt your hand to aim, let go | Hold the trigger, aim, let go. Squeeze to cancel |
 | Menu | Left palm facing you, two quick pinches, or press the red button on the arena | B or Y |
@@ -34,7 +34,9 @@ Any other static host with https works too: upload the contents of `docs`. Mixed
 
 On a computer: drag a ball upwards to throw, drag empty space to look around, scroll to zoom. Keys: `1` `2` `3` shooting style, `M` menu, `C` clear balls, `R` reset view, `D` developer panel.
 
-**Settings > Ball** has the ball size (100% to 150%), fingertip or palm hold, how the ball shows behind your hand, the throw guide, and **Board and ring only**, which removes the floor and stands so you can place just the hoop. A ball over 100% is always unassisted.
+**Settings > Size & ball** sets one size for the ball, ring, board and court, from a miniature up to a real 24 cm ball and 47 cm ring. Choosing **Palm** grows the ball to 14 cm so you can see it in your hand. Above an 8 cm ball only the board and ring are shown, because the court would not fit a room. The same page has the way a held ball shows behind your hand, the throw guide, and **Board and ring only** for smaller sizes. Anything above mini size is unassisted. Size is set inside mixed reality.
+
+At real size, clear some space: you will be swinging your arms, and the board is 1.7 m wide.
 
 If the headset browser struggles, close other tabs and apps, keep **Settings > Graphics** on **Performance**, and try **Board and ring only**.
 

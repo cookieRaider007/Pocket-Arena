@@ -7,6 +7,7 @@ import { Store, DEFAULTS } from '../../src/core/Store.js';
 import { synthesise } from '../../src/audio/synth.js';
 import { Placement } from '../../src/xr/Placement.js';
 import { Object3D } from 'three';
+import { REAL_SCALE } from '../../src/core/layout.js';
 
 const OPT = { spike: 9, deadzone: 0.14 };
 const feed = (fn, n = 20, hz = 72) => { const e = new ReleaseEstimator(); for (let i = 0; i < n; i++) e.push(i / hz, fn(i / hz, i), new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (i / hz) * 6)); return e.estimate(OPT); };
@@ -45,7 +46,24 @@ it('placement snaps to a detected surface and respects size limits', () => {
   const p = new Placement(new Object3D(), structuredClone(DEFAULTS.placement));
   p.planes = [{ y: 0.74, minX: -1, maxX: 1, minZ: -1.5, maxZ: 0 }];
   p.recenter(new Vector3(0, 1.2, 0), new Vector3(0, 0, -1)); expect(p.position.y).toBe(0.74);
-  p.begin(); p.nudge({ scale: 50 }); for (let i = 0; i < 99; i++) p.update(0.02); expect(p.scale).toBeCloseTo(2.2, 3);
+  p.begin(); p.nudge({ scale: 50 }); for (let i = 0; i < 99; i++) p.update(0.02); expect(p.scale).toBeCloseTo(REAL_SCALE, 3);
+});
+
+it('one size for everything: the court keeps its table, a real hoop is seated height, and shrinking undoes growing', () => {
+  const head = new Vector3(0, 1.2, 0), p = new Placement(new Object3D(), structuredClone(DEFAULTS.placement)), r = () => p.ring();
+  p.recenter(head, new Vector3(0, 0, -1)); const y = p.position.y, start = r();
+  p.resize(2, head); expect(p.position.y).toBeCloseTo(y, 6); expect(p.loose).toBe(false); expect(p.position.z + 0.225 * 2).toBeCloseTo(-0.68 + 0.225, 6);
+  p.resize(REAL_SCALE, head); expect(p.loose).toBe(true);
+  let q = r(); expect(q.y).toBeGreaterThan(1.2); expect(q.y).toBeLessThan(1.65); expect(-q.z).toBeGreaterThan(1.3); expect(-q.z).toBeLessThan(1.9);
+  for (let k = 6; k >= 1; k--) p.resize(k, head); q = r(); expect(q.distanceTo(start)).toBeLessThan(1e-6);
+  p.resize(REAL_SCALE, head); q = r(); p.nudge({ yaw: 0.6 }); p.nudge({ scale: -1 }); expect(r().distanceTo(q)).toBeLessThan(1e-6);
+  p.end(head, new Vector3(0, 0, -1)); q = r(); p.recenter(head, new Vector3(0, 0, -1)); expect(r().distanceTo(q)).toBeLessThan(0.02);
+});
+
+it('a bigger ball saved by 0.1.1 becomes a bigger arena', () => {
+  const s = new Store({ getItem: () => '{"settings":{"ballSize":1.5},"placement":{"scale":1.2}}', setItem() {} });
+  expect(s.placement.scale).toBeCloseTo(1.8, 6); expect('ballSize' in s.settings).toBe(false);
+  expect(new Store({ getItem: () => '{"settings":{"ballSize":1.5,"hold":"palm"}}', setItem() {} }).placement.scale).toBe(4);
 });
 
 it('every synthesised sound is finite, audible and not clipped', () => {

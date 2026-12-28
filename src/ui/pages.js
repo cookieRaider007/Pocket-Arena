@@ -1,16 +1,19 @@
-import { BALL_SIZE, HOOP } from '../core/layout.js';
+import { BALL, HAND_SIZE, HOOP, REAL_SCALE } from '../core/layout.js';
 import { PRESETS } from '../core/Store.js';
 
 const btn = (x, y, w, h, label, press, o = {}) => ({ type: 'button', x, y, w, h, label, press, ...o });
 const slider = (x, y, w, label, get, set, min, max, step, format) => ({ type: 'slider', x, y, w, h: 84, label, get, set, min, max, step, format });
 const toggle = (x, y, w, label, get, set) => ({ type: 'toggle', x, y, w, h: 76, label, get, set });
 const text = (x, y, w, t, o = {}) => ({ type: 'text', x, y, w, h: 40, text: t, ...o });
+const cm = (k) => k * BALL.radius * 200;
+const SIZES = [[1, 'Mini', '4 cm ball'], [2, 'Desk', '7 cm ball'], [HAND_SIZE, 'Hand-size', '14 cm ball'], [REAL_SCALE, 'Real', '24 cm ball']];
 const pct = (v) => `${Math.round(v * 100)}%`;
 const close = (app) => btn(1130, 28, 102, 72, '✕', () => app.closeMenu(), { size: 40 });
 const back = (app, to = 'home') => btn(1130, 28, 102, 72, '←', () => app.openPage(to), { size: 46 });
 
 const MODE_OPTIONS = [['natural', 'Natural', 'grab and throw'], ['flick', 'Finger flick', 'flick off the tee'], ['assisted', 'Assisted', 'pinch, aim, let go']];
-const TABS = [['ball', 'Ball'], ['shooting', 'Shooting'], ['hands', 'Hands'], ['arena', 'Arena'], ['sound', 'Sound'], ['graphics', 'Graphics']];
+const styles = (app) => MODE_OPTIONS.slice(0, app.handful ? 1 : app.bigBall ? 2 : 3);
+const TABS = [['ball', 'Size & ball'], ['shooting', 'Shooting'], ['hands', 'Hands'], ['arena', 'Arena'], ['sound', 'Sound'], ['graphics', 'Graphics']];
 
 /** Every page is a function of app state, evaluated each frame and drawn only when it changes. */
 export const pages = {
@@ -23,11 +26,11 @@ export const pages = {
         btn(48, 146, 580, 170, 'Free Play', () => app.startMode('free'), { tone: 'primary', size: 62, hint: app.modeId === 'free' ? 'playing now, select to reset the score' : 'unlimited balls, no clock' }),
         btn(652, 146, 580, 170, 'Arcade Rush', () => app.startMode('rush'), { tone: 'primary', size: 62, hint: stats.rushBest ? `60 seconds, best ${stats.rushBest}` : '60 seconds on the clock' }),
         text(48, 346, 800, 'Shooting style', { bold: true, color: '#f6efdf' }),
-        { type: 'choice', x: 48, y: 396, w: 1184, h: 116, options: app.bigBall ? MODE_OPTIONS.slice(0, 2) : MODE_OPTIONS, get: () => app.shotMode, set: (v) => app.set('mode', v), size: 42 },
+        { type: 'choice', x: 48, y: 396, w: 1184, h: 116, options: styles(app), get: () => app.shotMode, set: (v) => app.set('mode', v), size: 42 },
         btn(48, 552, 380, 118, app.hoopOnly ? 'Move hoop' : 'Move arena', () => app.beginPlacement(), { hint: 'grab, turn, resize' }),
         btn(450, 552, 380, 118, 'Recenter', () => app.recenter(), { hint: 'bring it in front of me' }),
         btn(852, 552, 380, 118, 'Clear balls', () => app.clearBalls(), { hint: 'sweep the court' }),
-        btn(48, 702, 380, 118, 'Settings', () => app.openPage('ball'), { hint: 'ball, palm hold, board only' }),
+        btn(48, 702, 380, 118, 'Settings', () => app.openPage('ball'), { hint: 'size, palm hold, board only' }),
         btn(450, 702, 380, 118, 'Career', () => app.openPage('career')),
         app.inXR ? btn(852, 702, 380, 118, 'Exit mixed reality', () => app.exitXR()) : btn(852, 702, 380, 118, 'How to play', () => app.openPage('help')),
       ],
@@ -83,7 +86,7 @@ export const pages = {
         ...pair(318, 'Distance', '', n({ distance: -0.03 }), n({ distance: 0.03 }), 'Closer', 'Away'),
         ...pair(424, 'Side', '', n({ side: -0.03 }), n({ side: 0.03 }), '←', '→'),
         ...pair(530, 'Turn', `${Math.round((((p.target.yaw * 180) / Math.PI) % 360 + 360) % 360)}°`, n({ yaw: 0.131 }), n({ yaw: -0.131 }), '↺', '↻'),
-        ...pair(636, 'Size', `${Math.round(p.target.scale * (app.hoopOnly ? 25 : 70))} cm`, n({ scale: -0.05 }), n({ scale: 0.05 })),
+        ...pair(636, 'Size', `${cm(p.target.scale).toFixed(0)} cm ball`, () => app.nudge({ scale: -0.06 * p.target.scale }), () => app.nudge({ scale: 0.06 * p.target.scale })),
         ...(app.hoopOnly ? [text(892, 212, 340, 'Put the hoop anywhere: over your desk, or against a wall.', { size: 34 })] : [btn(892, 212, 340, 150, 'Touch my desk', () => p.startTouch(), { size: 42, hint: 'sets the exact height', on: !!p.touch })]),
         btn(892, 380, 340, 110, 'Recenter', () => app.recenter()),
         btn(892, 508, 340, 110, 'Original size', () => app.nudge({ scale: 1 - p.target.scale })),
@@ -107,23 +110,26 @@ function settingsPage(id, body) {
 const L = 48, R = 652, W = 580;
 
 settingsPage('ball', (app, s, b) => [
-  slider(L, 252, 1184, 'Ball size', ...b('ballSize'), BALL_SIZE.min, BALL_SIZE.max, 0.05),
-  text(L, 366, 300, 'I play on', { color: '#f6efdf', size: 38 }),
-  { type: 'choice', x: L + 250, y: 346, w: 934, h: 96, options: [['full', 'Whole arena', 'court, stands, dispenser'], ['hoop', 'Board and ring only', 'no floor, put it anywhere']], get: () => s.arena, set: (v) => app.set('arena', v) },
-  text(L, 476, 300, 'How I hold it', { color: '#f6efdf', size: 38 }),
-  { type: 'choice', x: L + 250, y: 456, w: 934, h: 96, options: [['fingers', 'Fingertips', 'pinch, open to throw'], ['palm', 'Palm', 'rests on my open hand']], get: () => s.hold, set: (v) => app.set('hold', v) },
-  text(L, 586, 300, 'Ball behind my hand', { color: '#f6efdf', size: 34 }),
-  { type: 'choice', x: L + 250, y: 566, w: 934, h: 84, options: [['hidden', 'Hidden'], ['through', 'See through my hand'], ['solid', 'Fully visible']], get: () => s.heldBall, set: (v) => app.set('heldBall', v) },
-  ...(app.bigBall ? [] : [toggle(L, 660, 1184, 'Throw guide: path to the hoop, and where I missed', ...b('guide'))]),
-  text(L, 746, 1184, 'Palm: turn your open hand up and a ball comes to it. Push up and towards the hoop, and it leaves as your hand slows. Tip your hand over to drop it. Over 100%, every shot is your own: no aim help, no guide.', { size: 31 }),
+  ...(app.inXR ? [
+    { type: 'choice', x: L, y: 240, w: 1184, h: 92, options: SIZES, get: () => SIZES.find(([k]) => Math.abs(k - app.placement.target.scale) < 0.02)?.[0], set: (k) => app.setSize(k) },
+    slider(L, 344, 1184, 'Size of ball, ring, board and court', () => +cm(app.placement.target.scale).toFixed(1), (v) => app.setSize(v / cm(1)), 2, 24, 0.5, (v) => (v > 23.5 ? '24 cm ball, real size' : `${v.toFixed(1)} cm ball`)),
+  ] : [text(L, 290, 1184, 'Size, up to a real ball and hoop, is set here once you are in mixed reality.', { size: 36 })]),
+  ...(app.handful ? [text(L, 456, 1184, 'At this size only the board and ring fit in a room, and the ball rests on your palm.', { size: 34, color: '#e6b35c' })] : [text(L, 466, 300, 'I play on', { color: '#f6efdf', size: 38 }),
+  { type: 'choice', x: L + 250, y: 448, w: 934, h: 88, options: [['full', 'Whole arena', 'court, stands, dispenser'], ['hoop', 'Board and ring only', 'no floor, put it anywhere']], get: () => s.arena, set: (v) => app.set('arena', v) },
+  text(L, 566, 300, 'How I hold it', { color: '#f6efdf', size: 38 }),
+  { type: 'choice', x: L + 250, y: 546, w: 934, h: 88, options: [['fingers', 'Fingertips', 'pinch, open to throw'], ['palm', 'Palm', app.inXR && app.placement.target.scale < HAND_SIZE - 0.01 ? 'grows the ball to fill my hand' : 'rests on my open hand']], get: () => s.hold, set: (v) => app.chooseHold(v) }]),
+  text(L, 662, 300, 'Ball behind my hand', { color: '#f6efdf', size: 34 }),
+  { type: 'choice', x: L + 250, y: 644, w: 934, h: 76, options: [['hidden', 'Hidden'], ['through', 'See through my hand'], ['solid', 'Fully visible']], get: () => s.heldBall, set: (v) => app.set('heldBall', v) },
+  ...(app.bigBall ? [] : [toggle(L, 726, 1184, 'Throw guide: path to the hoop, and where I missed', ...b('guide'))]),
+  text(L, app.bigBall ? 740 : 806, 1184, `Palm: turn your open hand up and a ball comes to it. Push up and towards the hoop to shoot.${app.bigBall ? ' Above mini size every shot is your own: no aim help, no guide.' : ''}`, { size: 29 }),
 ]);
 settingsPage('shooting', (app, s, b) => [
-  { type: 'choice', x: L, y: 256, w: 1184, h: 96, options: (app.bigBall ? MODE_OPTIONS.slice(0, 2) : MODE_OPTIONS).map(([a, c]) => [a, c]), get: () => app.shotMode, set: (v) => app.set('mode', v) },
+  { type: 'choice', x: L, y: 256, w: 1184, h: 96, options: styles(app).map(([a, c]) => [a, c]), get: () => app.shotMode, set: (v) => app.set('mode', v) },
   slider(L, 384, W, 'Throw strength', ...b('sensitivity'), 0.5, 2, 0.05), slider(R, 384, W, 'Speed limit', ...b('limit'), 2, 8, 0.25, (v) => `${v.toFixed(1)} m/s`),
-  ...(app.bigBall ? [text(L, 510, 1184, 'The bigger ball has no aim help. Set the ball size to 100% to use assisted shooting.', { size: 34, color: '#e6b35c' })]
+  ...(app.bigBall ? [text(L, 510, 1184, 'The bigger ball has no aim help. Set the size to Mini to use assisted shooting.', { size: 34, color: '#e6b35c' })]
     : [slider(L, 496, W, 'Aim help, assisted', ...b('assist'), 0, 1, 0.05), slider(R, 496, W, 'Aim help, flick', ...b('flickAssist'), 0, 1, 0.05)]),
   slider(L, 608, W, 'Gravity', ...b('gravity'), 4, 9.8, 0.1, (v) => (v > 9.75 ? 'Earth' : `${Math.round((v / 9.8) * 100)}% of Earth`)), toggle(R, 612, W, 'Show shot path', ...b('trajectory')),
-  text(L, 730, 1184, 'Natural throws never bend towards the hoop. Lower gravity gives a miniature ball the hang time of a full-size shot.', { size: 32 }),
+  text(L, 730, 1184, 'Natural throws never bend towards the hoop. Lower gravity gives a miniature ball more hang time. It rises to Earth gravity as you grow to real size.', { size: 32 }),
 ]);
 settingsPage('hands', (app, s, b) => [
   text(L, 262, 500, 'Balls on my', { color: '#f6efdf', size: 38 }), { type: 'choice', x: L + 250, y: 246, w: 330, h: 80, options: [['left', 'Left'], ['right', 'Right']], get: () => s.hand, set: (v) => app.set('hand', v) },
