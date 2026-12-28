@@ -1,0 +1,517 @@
+import {
+  ACESFilmicToneMapping, AmbientLight, CylinderGeometry, DirectionalLight, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
+} from 'three';
+import { ARENA, BALL, HOOP, MENU_BUTTON, VERSION } from '../core/layout.js';
+import { Store } from '../core/Store.js';
+import { PhysicsWorld } from '../physics/PhysicsWorld.js';
+import { HandColliders } from '../physics/HandColliders.js';
+import { sampleArc } from '../physics/ballistics.js';
+import { Simulation } from '../game/Simulation.js';
+import { MODES } from '../game/modes.js';
+import { ArenaView, HandOccluder } from '../arena/ArenaView.js';
+import { createEnvironment, createMaterials } from '../arena/materials.js';
+import { FONT } from '../arena/Displays.js';
+import { AudioEngine } from '../audio/AudioEngine.js';
+import { HandModel, BONES, J } from '../input/HandModel.js';
+import { HandInteractor } from '../input/HandInteractor.js';
+import { ControllerInteractor } from '../input/ControllerInteractor.js';
+import { MenuGesture } from '../input/MenuGesture.js';
+import { DesktopInput } from '../input/DesktopInput.js';
+import { Placement, yawOf } from '../xr/Placement.js';
+import { XRSessionManager } from '../xr/XRSessionManager.js';
+import { Panel } from '../ui/Panel.js';
+import { Toasts } from '../ui/Toast.js';
+import { pages } from '../ui/pages.js';
+import { DevPanel } from '../dev/DevPanel.js';
+
+const SIDES = ['left', 'right'];
+const v = new Vector3(), w = new Vector3(), q = new Quaternion(), m = new Matrix4();
+
+/** Composition root: owns the systems, runs the frame, and exposes the actions menus call. */
+export class App {
+  static async create(canvas, onProgress = () => {}) {
+    const app = new App();
+    app.canvas = canvas; app.version = VERSION;
+    app.store = new Store();
+    app.#renderer(canvas);
+    onProgress(0.1);
+    const base = import.meta.env.BASE_URL;
+    let done = 0;
+    const loader = new TextureLoader();
+    const load = async (name, srgb) => {
+      const t = await loader.loadAsync(`${base}textures/${name}.webp`);
+      if (srgb) t.colorSpace = SRGBColorSpace;
+      t.anisotropy = Math.min(8, app.renderer.capabilities.getMaxAnisotropy());
+      onProgress(0.1 + 0.6 * (++done / 7));
+      return t;
+    };
+    const [physics, tex] = await Promise.all([
+      PhysicsWorld.create(),
+      (async () => {
+        const [courtAlbedo, courtNormal, courtOrm, ballAlbedo, ballNormal, ballOrm, walnut] = await Promise.all([
+          load('court_albedo', true), load('court_normal'), load('court_orm'), load('ball_albedo', true), load('ball_normal'), load('ball_orm'), load('walnut', true)]);
+        walnut.wrapS = walnut.wrapT = 1000; ballAlbedo.wrapS = ballNormal.wrapS = ballOrm.wrapS = 1000;
+        return { courtAlbedo, courtNormal, courtOrm, ballAlbedo, ballNormal, ballOrm, walnut };
+      })(),
+      Promise.all([500, 700].map((k) => document.fonts.load(`${k} 40px ${FONT}`))).catch(() => {}),
+    ]);
+    onProgress(0.8);
+    app.#build(physics, tex);
+    onProgress(0.95);
+    await app.renderer.compileAsync?.(app.scene, app.camera).catch(() => {});
+    onProgress(1);
+    return app;
+  }
+
+  // ------------------------------------------------------------------ set-up
+
+  #renderer(canvas) {
+    const r = this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    r.setClearColor(0x000000, 0);
+    r.outputColorSpace = SRGBColorSpace; r.toneMapping = ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    r.info.autoReset = false;
+    r.xr.enabled = true;
+    this.camera = new PerspectiveCamera(42, 1, 0.02, 30);
+    this.scene = new Scene();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  #build(physics, tex) {
+    const { scene, store } = this, s = store.settings;
+    this.envTarget = createEnvironment(this.renderer);
+    scene.environment = this.envTarget.texture; scene.environmentIntensity = 0.9;
+    const key = new DirectionalLight('#fff0da', 1.5);
+    this.sim = new Simulation(physics);
+    this.colliders = new HandColliders(this.sim);
+    this.view = new ArenaView(this.sim, tex, createMaterials(tex));
+    key.position.set(-0.4, 1.5, 0.7); key.target = this.view.floor;
+    this.view.root.add(key, new AmbientLight('#dfe8ee', 0.12));
+    scene.add(this.view.root);
+    this.placement = new Placement(this.view.root, store.placement);
+    this.placement.target.scale = 1; this.placement.apply(true);
+    this.audio = new AudioEngine(); this.audio.prepare(); this.audio.apply(s);
+    this.panel = new Panel(this.audio); scene.add(this.panel.group);
+    this.toasts = new Toasts(this.view.root);
+    this.dev = new DevPanel(this.view.root);
+    this.occluder = new HandOccluder(BONES); scene.add(this.occluder.group);
+    this.#rays();
+
+    this.xr = new XRSessionManager(this.renderer);
+    this.hands = {}; this.pads = {}; this.actors = {};
+    for (const side of SIDES) {
+      const hand = this.hands[side] = new HandModel(side);
+      this.actors[side] = new HandInteractor(hand, this.sim, this.colliders);
+      this.pads[side] = new ControllerInteractor(side, this.sim, this.colliders);
+      for (const a of [this.actors[side], this.pads[side]]) a.onEvent = (type, e) => this.#handEvent(type, e);
+    }
+    this.gesture = new MenuGesture({ window: s.menuWindow });
+    this.desktop = new DesktopInput(this.canvas, this.camera, this);
+    this.menuPress = {}; this.menuPressAmount = 0; this.arc = new Float32Array(26 * 3);
+    this.input = 'none'; this.head = new Vector3(0, 1.2, 0); this.forward = new Vector3(0, 0, -1);
+    this.inverse = new Matrix4(); this.quatInv = new Quaternion();
+    this.paused = true; this.blurred = false; this.reduced = 0; this.slow = 0; this.shotLevel = 0;
+    this.#simEvents(); this.#xrEvents();
+    this.applySettings();
+    this.startMode('free', true);
+    this.time = 0; this.lastStamp = 0;
+    this.renderer.setAnimationLoop((t, frame) => this.#frame(t, frame));
+  }
+
+  #rays() {
+    this.rays = {};
+    for (const side of SIDES) {
+      const g = new Group();
+      const beam = new Mesh(new CylinderGeometry(0.0008, 0.0016, 1, 8, 1, true).translate(0, 0.5, 0).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#ffe2b0', transparent: true, opacity: 0.55, depthWrite: false }));
+      const dot = new Mesh(new SphereGeometry(0.004, 12, 8), new MeshBasicMaterial({ color: '#ffd391', depthTest: false, transparent: true }));
+      beam.renderOrder = 13; dot.renderOrder = 14; g.add(beam, dot); g.visible = false; this.scene.add(g);
+      this.rays[side] = { g, beam, dot };
+    }
+  }
+
+  #simEvents() {
+    const { sim } = this, world = (p) => v.copy(p).applyMatrix4(this.view.root.matrixWorld);
+    sim.on('impact', (e) => {
+      this.audio.impact(e.surface, e.strength, world(e.pos));
+      if (e.surface === 'rim' && e.strength > 0.6) this.pulseAll(Math.min(0.25, e.strength * 0.08), 14);
+    });
+    sim.on('serve', (e) => { if (!this.paused) this.audio.play('serve', { gain: 0.32, rate: 0.95 + Math.random() * 0.1, pos: world(e.pos), gap: 0.08 }); });
+    sim.on('shot', (e) => this.mode.onShot(e));
+    sim.on('miss', (e) => {
+      const had = this.mode.streak; this.mode.onMiss(e);
+      if (had >= 3) this.audio.play('groan', { gain: 0.4, pos: world(HOOP.center) });
+    });
+    sim.on('score', (e) => this.#scored(e, world(HOOP.center)));
+  }
+
+  #scored(e, at) {
+    const { stats } = this.store;
+    this.audio.play(e.swish ? 'swish' : 'net', { gain: e.swish ? 1 : 0.65, rate: 0.95 + Math.random() * 0.1, pos: at });
+    const r = this.mode.onScore(e);
+    if (!r) return;
+    const st = this.mode.streak;
+    stats.made++; stats.points += r.points; if (e.swish) stats.swishes++;
+    stats.bestStreak = Math.max(stats.bestStreak, st); stats.longest = Math.max(stats.longest, e.shot.kind === 'loose' ? 0 : e.distance);
+    this.store.save();
+    this.toasts.show(`+${r.points}`, { sub: r.sub });
+    this.view.flash(e.swish ? 1 : 0.6);
+    this.audio.play('cheer', { gain: Math.min(0.75, 0.16 + st * 0.07 + (e.swish ? 0.08 : 0)), rate: 0.96 + Math.random() * 0.08, pos: at, gap: 0.4 });
+    this.pulseAll(0.45, 40);
+  }
+
+  #handEvent(type, e) {
+    const at = v.copy(e.ball.pos).applyMatrix4(this.view.root.matrixWorld);
+    if (type === 'grab') this.audio.play('grab', { gain: 0.35, pos: at });
+    else if (type === 'flick') this.audio.play('grab', { gain: Math.min(1, 0.4 + e.speed * 0.2), rate: 1.3, pos: at });
+  }
+
+  #xrEvents() {
+    const { xr } = this;
+    xr.on('start', () => {
+      this.desktop.cancel(); this.desktop.enabled = false; this.closeMenu();
+      this.inXR = true; this.paused = false; this.blurred = false; this.needPlace = 3; this.anchorReady = false;
+      this.reduced = 0; this.slow = 0; this.settled = 2.5;
+      document.body.classList.add('xr');
+      this.sim.resetAll(); this.startMode('free', true);
+      this.applySettings();
+      const id = this.store.placement.anchor;
+      if (id) xr.restoreAnchor(id).then((ok) => { this.anchorReady = ok; });
+    });
+    xr.on('end', () => {
+      for (const s of SIDES) { this.actors[s].cancel(); this.pads[s].cancel(); this.hands[s].tracked = false; this.pads[s].tracked = false; this.colliders.update(s, null); this.rays[s].g.visible = false; }
+      if (this.placement.active) this.placement.active = false;
+      this.placement.grabs.clear(); this.gesture.reset();
+      this.inXR = false; this.paused = true; this.closeMenu();
+      this.occluder.update([], 'off');
+      const t = this.placement.target; t.position.set(0, 0, 0); t.yaw = 0; t.scale = 1; this.placement.apply(true);
+      this.sim.resetAll(); this.applySettings(); this.resize();
+      this.store.save(true);
+      document.body.classList.remove('xr');
+      this.onXREnd?.();
+    });
+    xr.on('visibility', (state) => {
+      this.blurred = state !== 'visible';
+      if (this.blurred) for (const s of SIDES) { this.actors[s].cancel(); this.pads[s].cancel(); }
+    });
+    // After a system recenter an anchored arena stays put; without an anchor, bring it back into reach.
+    xr.on('reset', () => { if (!this.xr.anchor) this.needPlace = 3; });
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  enterXR() {
+    const { resolution, foveation, fps, depth } = this.store.settings;
+    this.audio.unlock();
+    return this.xr.enter({ resolution, foveation, fps, depth });
+  }
+  exitXR() { return this.xr.exit(); }
+
+  startScreen() { this.audio.unlock(); this.desktop.enabled = true; this.paused = false; this.sim.resetAll(); this.startMode('free', true); }
+  stopScreen() { this.desktop.cancel(); this.desktop.enabled = false; this.paused = true; this.closeMenu(); }
+
+  startMode(id, quiet = false) {
+    this.modeId = id; this.mode = new MODES[id](this); this.result = null;
+    this.sim.clearBalls(); this.mode.start();
+    this.closeMenu();
+    if (!quiet) this.audio.play('click');
+  }
+
+  finish(mode) {
+    const s = this.store.stats, record = mode.score > s.rushBest;
+    s.rushGames++; s.rushBest = Math.max(s.rushBest, mode.score); this.store.save(true);
+    this.result = { score: mode.score, made: mode.made, accuracy: mode.accuracy, streak: mode.best, record };
+    if (record) this.audio.play('chime', { gain: 0.8 });
+    this.openMenu('results');
+  }
+
+  announce(text, sound) { this.toasts.show(text, { life: 0.95, size: 1.35 }); this.cue(sound); }
+  cue(sound, rate = 1) { this.audio.play(sound, { gain: 0.6, rate, pos: v.copy(HOOP.center).applyMatrix4(this.view.root.matrixWorld) }); }
+
+  openMenu(page = 'home') { if (this.placement.active) return; this.#placePanel(); this.openPage(page); }
+  openPage(id) { this.pageId = id; this.panel.show(() => pages[id](this)); }
+  closeMenu() { this.pageId = null; this.panel.hide(); }
+  toggleMenu() { if (this.placement.active) this.endPlacement(); else if (this.panel.open) this.closeMenu(); else this.openMenu(this.result ? 'results' : 'home'); this.audio.play('click', { gain: 0.5 }); }
+
+  #placePanel() {
+    const g = this.panel.group;
+    if (!this.inXR) {
+      this.camera.getWorldDirection(w);
+      const fit = Math.max(0.56, 0.56 / Math.min(1.25, this.camera.aspect) * 1.12);
+      g.position.copy(this.camera.position).addScaledVector(w, fit); g.quaternion.copy(this.camera.quaternion); return;
+    }
+    // Towards the arena when it is ahead, otherwise straight ahead, just below eye level.
+    w.subVectors(this.placement.position, this.head).setY(0);
+    const f = v.copy(this.forward).setY(0).normalize();
+    if (w.lengthSq() < 0.01 || w.normalize().dot(f) < 0.6) w.copy(f);
+    g.position.copy(this.head).addScaledVector(w, 0.48); g.position.y -= 0.06;
+    g.lookAt(this.head);
+  }
+
+  beginPlacement() {
+    for (const s of SIDES) { this.actors[s].cancel(); this.pads[s].cancel(); }
+    this.placement.begin(); this.openPage('placement');
+    // Keep the controls to one side so the arena stays visible.
+    if (this.inXR) {
+      w.subVectors(this.placement.position, this.head).setY(0).normalize();
+      const side = v.crossVectors(w, new Vector3(0, 1, 0)).multiplyScalar(-0.31 * this.side);
+      this.panel.group.position.copy(this.head).addScaledVector(w, 0.44).add(side); this.panel.group.position.y -= 0.1; this.panel.group.lookAt(this.head);
+    } else this.#placePanel();
+  }
+  async endPlacement() {
+    const { placement, store } = this;
+    placement.end(this.head, this.forward);
+    this.applySettings(); this.closeMenu();
+    if (this.inXR) { this.anchorDue = true; } else store.save();
+  }
+  nudge(o) { this.placement.nudge(o, this.inXR ? this.head : v.set(0, 1, 1)); }
+
+  recenter() {
+    if (!this.inXR) { Object.assign(this.desktop.orbit, { yaw: 0, pitch: 0.5, dist: 0.98 }); this.closeMenu(); return; }
+    this.placement.recenter(this.head, this.forward, { useSaved: false });
+    if (this.placement.active) return;
+    this.placement.remember(this.head, this.forward); this.anchorDue = true; this.closeMenu();
+  }
+  resetArena() {
+    Object.assign(this.store.placement, { scale: 1, height: null, distance: 0.68, yaw: 0 });
+    this.placement.target.scale = 1;
+    this.recenter(); this.applySettings();
+  }
+  resetSettings() { this.store.resetSettings(); this.applySettings(); }
+  clearBalls() { this.sim.clearBalls(); this.closeMenu(); }
+
+  set(key, value) { this.store.settings[key] = value; this.applySettings(key); this.store.save(); }
+
+  applySettings(key) {
+    const s = this.store.settings, { sim } = this, { physics } = sim;
+    this.side = s.hand === 'left' ? -1 : 1;
+    physics.setGravity(s.gravity, this.placement.scale);
+    physics.setDeskEnabled(!this.inXR || s.onTable);
+    sim.configure({ side: this.side, spawn: s.mode === 'flick' ? 'tee' : s.spawn, respawnDelay: s.respawn, maxSpeed: s.limit * 1.2 });
+    sim.slots.forEach((k, i) => { k.guarded = s.mode === 'flick' && i === 0; });
+    this.view.setSide(this.side); this.view.tee.visible = s.mode === 'flick';
+    this.view.shadow.visible = !this.inXR || s.onTable;
+    this.view.uniforms.uDetail.value = s.reflections && this.reduced < 2 ? 1 : 0;
+    this.colliders.enabled = s.collisions;
+    this.gesture.window = s.menuWindow;
+    this.audio.apply(s);
+    if (this.inXR) {
+      this.renderer.xr.setFoveation(this.reduced ? 1 : s.foveation);
+      if (key === 'fps') this.xr.setFrameRate(s.fps);
+    }
+  }
+
+  pulseAll(k, ms) { for (const s of SIDES) if (this.pads[s].tracked) this.pads[s].pulse(k, ms); }
+
+  resize() {
+    if (this.renderer.xr.isPresenting) return;
+    const W = window.innerWidth, H = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setSize(W, H, false);
+    this.camera.aspect = W / H; this.camera.fov = 42; this.camera.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------------------------ frame
+
+  #frame(stamp, frame) {
+    const began = performance.now();
+    const ms = this.lastStamp ? stamp - this.lastStamp : 14;
+    this.lastStamp = stamp;
+    if (ms <= 0) return;
+    this.step(Math.min(0.1, ms / 1000), this.renderer.xr.isPresenting ? frame : null);
+    this.dev.sample(ms, performance.now() - began);
+    if (this.inXR) this.#adapt(ms);
+  }
+
+  /** One full update and render. Public so automated tests can drive time directly. */
+  step(dt, frame) {
+    this.time += dt;
+    const { sim, view, placement } = this;
+    if (frame) this.#readXR(frame, dt); else this.#desktopFrame(dt);
+    view.root.updateMatrixWorld(true);
+    this.inverse.copy(view.root.matrixWorld).invert(); this.quatInv.copy(view.root.quaternion).invert();
+    if (frame) this.#xrInput(dt);
+    placement.update(dt);
+    if (placement.active) { sim.physics.setGravity(this.store.settings.gravity, placement.scale); view.root.updateMatrixWorld(true); this.inverse.copy(view.root.matrixWorld).invert(); }
+
+    const frozen = this.paused || this.blurred || (this.panel.open && this.modeId !== 'free');
+    this.frozen = frozen;
+    if (!this.blurred) {
+      if (!frozen) { this.mode.update(dt); this.store.stats.playSeconds += dt; }
+      sim.update(dt);
+    }
+    this.#showAim();
+    view.scoreboard.set(this.mode.board());
+    view.update(dt, this.inverse, this.menuPressAmount);
+    this.toasts.update(dt); this.panel.update(dt);
+    this.#sound();
+    this.dev.update(dt, this.store.settings.dev, () => this.diagnostics());
+    this.renderer.info.reset();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  #desktopFrame(dt) {
+    this.desktop.update(this.time, dt);
+    if (!this.desktop.enabled) this.desktop.orbit.yaw = Math.sin(this.time * 0.18) * 0.45;
+    this.input = 'mouse or touch';
+    this.head.copy(this.camera.position); this.camera.getWorldDirection(this.forward);
+    this.menuPressAmount *= 0.85;
+  }
+
+  #readXR(frame, dt) {
+    const ref = this.renderer.xr.getReferenceSpace(), { session } = this.xr;
+    const viewer = frame.getViewerPose(ref);
+    if (viewer) { m.fromArray(viewer.transform.matrix); this.head.setFromMatrixPosition(m); q.setFromRotationMatrix(m); this.forward.set(0, 0, -1).applyQuaternion(q); }
+    const found = { left: null, right: null };
+    for (const src of session?.inputSources ?? []) if (src.handedness in found && (src.hand || src.gamepad)) if (!found[src.handedness]?.hand || src.hand) found[src.handedness] = src;
+    let kind = [];
+    for (const side of SIDES) {
+      const src = found[side], hand = this.hands[side];
+      if (hand.read(frame, src?.hand ? src : null, ref, dt)) kind.push('hands');
+      hand.ray.valid = false;
+      if (src?.hand) {
+        const p = frame.getPose(src.targetRaySpace, ref);
+        if (p) { m.fromArray(p.transform.matrix); hand.ray.origin.setFromMatrixPosition(m); hand.ray.dir.set(-m.elements[8], -m.elements[9], -m.elements[10]).normalize(); hand.ray.valid = true; }
+      }
+      if (this.pads[side].read(frame, src && !src.hand ? src : null, ref, dt)) kind.push('controllers');
+    }
+    kind = [...new Set(kind)];
+    this.input = kind.join(' + ') || 'none';
+
+    if (viewer && this.needPlace) {
+      // Give head tracking a few frames to settle before trusting its height.
+      if (--this.needPlace === 0) { this.placement.recenter(this.head, this.forward); this.applySettings(); this.anchorDue = !this.store.placement.anchor; }
+    }
+    if ((this.planeTimer = (this.planeTimer ?? 0) - dt) <= 0) { this.planeTimer = 0.5; this.placement.planes = this.xr.readPlanes(frame); }
+    if (!this.needPlace) {
+      if (this.anchorDue && !this.placement.active) {
+        this.anchorDue = false;
+        const old = this.store.placement.anchor; this.store.placement.anchor = null; this.store.save();
+        if (old) this.xr.clearAnchor(old);
+        this.xr.setAnchor(frame, this.placement.position, this.view.root.quaternion).then((id) => { if (id) { this.store.placement.anchor = id; this.store.save(); } });
+      }
+      const a = this.xr.anchorPose(frame);
+      if (a && !this.placement.active) {
+        v.copy(a.position);
+        // An anchor left in another room is no use here.
+        if (v.distanceTo(this.head) < 2.5) this.placement.follow(v, a.orientation); else if (this.anchorReady) { this.anchorReady = false; this.anchorDue = true; }
+      }
+    }
+  }
+
+  #xrInput(dt) {
+    const s = this.store.settings, { panel, placement } = this;
+    const opts = { mode: s.mode, assist: s.assist, flickAssist: s.flickAssist, sensitivity: s.sensitivity, limit: s.limit, gripEase: s.gripEase };
+    let press = 0;
+    for (const side of SIDES) {
+      const hand = this.hands[side], pad = this.pads[side], actor = this.actors[side], ray = this.rays[side];
+      const facing = side === 'left' && hand.tracked && hand.palmFacing(this.head);
+      let busyUI = false, hit = null, from = null, dir = null;
+      if (hand.tracked) {
+        hand.toLocal(this.inverse);
+        const tip = hand.world[J.indexTip];
+        busyUI = panel.poke(`tip-${side}`, tip);
+        if (!busyUI && !actor.holding && hand.ray.valid && !facing && !placement.grabs.has(side)) { from = hand.ray.origin; dir = hand.ray.dir; hit = panel.point(`ray-${side}`, from, dir, hand.indexAperture < 0.017); }
+        press = Math.max(press, this.#menuPoke(side, hand.local[J.indexTip], dt, actor.holding));
+        if (placement.active) {
+          if (side === (s.hand === 'left' ? 'left' : 'right')) { if (placement.updateTouch(tip, dt)) this.audio.play('chime', { gain: 0.4 }); }
+          const pinch = placement.grabs.has(side) ? hand.aperture < 0.035 : hand.aperture < 0.018 && !busyUI && hit === null && !placement.touch;
+          this.#placeGrab(side, pinch && hand.stable > 0.05, hand.pinchPoint, yawOf(hand.basis));
+        }
+        if (side === 'left') {
+          const busy = actor.holding || placement.grabs.size > 0 || busyUI;
+          if (this.gesture.update(this.time, dt, { tracked: true, palmFacing: facing, aperture: hand.indexAperture, busy })) this.toggleMenu();
+        }
+      } else if (side === 'left') this.gesture.update(this.time, dt, { tracked: false });
+      if (pad.tracked) {
+        busyUI = panel.poke(`pad-${side}`, pad.origin);
+        if (!busyUI && !pad.holding) { from = pad.origin; dir = pad.dir; hit = panel.point(`ray-${side}`, from, dir, pad.down(0)); }
+        press = Math.max(press, this.#menuPoke(side, v.copy(pad.origin).applyMatrix4(this.inverse), dt, pad.holding));
+        if (pad.pressed(5)) this.toggleMenu();
+        if (placement.active) {
+          if (side === (s.hand === 'left' ? 'left' : 'right') && placement.updateTouch(pad.origin, dt)) this.audio.play('chime', { gain: 0.4 });
+          this.#placeGrab(side, pad.down(1), pad.origin, yawOf(pad.quat));
+          this.#sticks(side, pad, dt);
+        }
+      }
+      if (!hand.tracked && !pad.tracked) { placement.drop(side); panel.forget(`tip-${side}`); panel.forget(`ray-${side}`); }
+
+      const pointing = hit !== null && hit !== undefined;
+      ray.g.visible = pointing;
+      if (pointing) {
+        ray.g.position.copy(from); ray.g.quaternion.setFromUnitVectors(w.set(0, 0, -1), dir);
+        ray.beam.scale.z = hit; ray.dot.position.set(0, 0, -hit);
+      }
+      const suppressed = busyUI || pointing || placement.active || this.blurred;
+      if (hand.tracked || (actor.holding && !pad.tracked)) actor.update(this.time, dt, this.quatInv, { ...opts, suppressed, noSummon: facing || panel.open });
+      if (pad.tracked || pad.holding) pad.update(this.time, dt, this.inverse, this.quatInv, { ...opts, suppressed });
+      if (!hand.tracked && !pad.tracked) this.colliders.update(side, null);
+    }
+    this.menuPressAmount += (press - this.menuPressAmount) * Math.min(1, dt * 30);
+    this.occluder.update([this.hands.left, this.hands.right], s.handView === 'real' ? 'depth' : s.handView === 'ghost' ? 'ghost' : 'off');
+  }
+
+  #placeGrab(side, on, pos, yaw) {
+    const p = this.placement;
+    if (on && !p.grabs.has(side)) p.grab(side, pos, yaw); else if (on) p.move(side, pos, yaw); else p.drop(side);
+  }
+
+  #sticks(side, pad, dt) {
+    const [x, y] = pad.axes;
+    if (!x && !y) return;
+    if (side === 'left') this.placement.nudge({ side: x * dt * 0.35, distance: -y * dt * 0.35 }, this.head);
+    else if (Math.abs(x) > Math.abs(y)) this.placement.nudge({ yaw: -x * dt * 1.4 }); else if (pad.down(3)) this.placement.nudge({ scale: -y * dt * 0.6 }); else this.placement.nudge({ height: -y * dt * 0.25 });
+  }
+
+  /** The red dome on the arena: a fingertip has to come from above and push it down. */
+  #menuPoke(side, tip, dt, holding) {
+    const st = (this.menuPress[side] ??= { armed: false, cool: 0 }), B = this.view.menuButton.position, u = 1 / this.placement.scale;
+    st.cool = Math.max(0, st.cool - dt);
+    const d = Math.hypot(tip.x - B.x, tip.z - B.z), h = tip.y - 0.007 * u - (B.y + 0.0075);
+    if (d > MENU_BUTTON.r + 0.006 * u || holding || this.placement.active) { st.armed = false; return 0; }
+    if (h > 0.004) { st.armed = h < 0.06; return 0; }
+    if (h < -0.03) return 0;
+    if (st.armed && h < -0.002 && !st.cool) { st.armed = false; st.cool = 0.9; this.toggleMenu(); }
+    return Math.min(1, -h / 0.004 + 0.4);
+  }
+
+  #showAim() {
+    const src = [this.actors.left, this.actors.right, this.pads.left, this.pads.right, this.desktop].find((a) => a.ball && a.aim.active && a.aim.velocity);
+    if (!src || !this.store.settings.trajectory) { this.view.setTrajectory(null, 0, false); return; }
+    const g = this.sim.physics.g, vel = src.aim.velocity, t = this.arc;
+    const flight = (vel.y + Math.sqrt(Math.max(0, vel.y ** 2 - 2 * g * (HOOP.center.y - src.pos.y)))) / g;
+    const n = sampleArc(src.pos, vel, g, flight / 24, 24, ARENA.floorY + BALL.radius, t);
+    this.view.setTrajectory(t, n, src.aim.onTarget);
+  }
+
+  #sound() {
+    this.audio.listener(this.head, this.forward, w.set(0, 1, 0));
+    let level = 0, at = null;
+    for (const b of this.sim.active) if (b.state === 'live' && b.rolling > level) { level = b.rolling; at = b.pos; }
+    this.audio.roll(this.blurred ? 0 : level * 0.35, at && v.copy(at).applyMatrix4(this.view.root.matrixWorld));
+  }
+
+  /** If the headset cannot hold its refresh rate, trade edge sharpness first and reflections second. */
+  #adapt(ms) {
+    if (this.blurred || (this.settled = Math.max(0, this.settled - ms / 1000)) > 0 || this.store.settings.preset === 'custom') return;
+    const target = 1000 / (this.xr.session?.frameRate || this.store.settings.fps);
+    this.slow = ms > target * 1.35 ? this.slow + ms : Math.max(0, this.slow - ms * 0.25);
+    if (this.slow > 1500 && this.reduced < 2) { this.reduced++; this.slow = 0; this.settled = 4; this.applySettings(); }
+  }
+
+  diagnostics() {
+    const i = this.renderer.info.render, hand = (h, p) => (h.tracked ? `tracked, pinch ${(h.aperture * 1000).toFixed(0)} mm` : p.tracked ? 'controller' : 'not seen');
+    const s = this.xr.session;
+    return {
+      calls: i.calls, triangles: i.triangles, active: this.sim.physics.activeBodies, balls: this.sim.balls.filter((b) => b.state !== 'pool').length,
+      input: this.input, left: hand(this.hands.left, this.pads.left), right: hand(this.hands.right, this.pads.right),
+      session: s ? `${s.visibilityState}, ${s.environmentBlendMode ?? 'unknown'} ${s.frameRate ? `${s.frameRate} Hz` : ''}` : 'not in XR',
+      quality: `${this.store.settings.preset}${this.reduced ? `, reduced ${this.reduced}` : ''}`,
+      features: this.xr.features.join(' ') || 'none',
+    };
+  }
+
+  /** Render targets do not survive a lost WebGL context, so the reflection map is made again. */
+  rebuildEnvironment() { this.envTarget = createEnvironment(this.renderer); this.scene.environment = this.envTarget.texture; }
+
+  dispose() { this.renderer.setAnimationLoop(null); this.sim.physics.dispose(); this.envTarget.dispose(); this.renderer.dispose(); }
+}

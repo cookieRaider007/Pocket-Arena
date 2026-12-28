@@ -1,0 +1,1 @@
+{ "name": "Pocket Arena", "short_name": "Pocket Arena", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#0c1a1e", "theme_color": "#10201f", "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

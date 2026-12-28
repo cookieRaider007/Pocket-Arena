@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pocket Arena</title>
+  <meta name="description" content="A handcrafted miniature basketball arena for your desk, in mixed reality on Meta Quest 3.">
+  <meta name="theme-color" content="#10201f">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <script type="module" crossorigin src="./assets/index-Bqe1irWe.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-eV0BZpPY.js">
+  <link rel="modulepreload" crossorigin href="./assets/rapier-MvAxsVN8.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-B8tkf7hM.css">
+</head>
+<body>
+  <canvas id="stage" aria-label="Miniature basketball arena"></canvas>
+  <main id="landing">
+    <div class="copy">
+      <h1>Pocket<br>Arena</h1>
+      <p class="lead">A miniature basketball court that sits on your real desk. Pick up the ball with your own hand and shoot.</p>
+      <div class="actions">
+        <button id="enter" class="primary" disabled>Loading the arena</button>
+        <button id="screen" disabled>Play on this screen</button>
+      </div>
+      <p id="status" role="status"></p>
+    </div>
+    <p class="version" id="version"></p>
+  </main>
+  <div id="hud" hidden>
+    <button id="hud-menu">Menu</button>
+    <p id="hud-help"></p>
+    <button id="hud-back">Leave court</button>
+  </div>
+  <section id="problem" role="alertdialog" aria-labelledby="problem-title" hidden>
+    <div>
+      <h2 id="problem-title"></h2>
+      <p id="problem-text"></p>
+      <div class="actions">
+        <button id="problem-go" class="primary">Continue</button>
+        <button id="problem-reload">Reload</button>
+        <button id="problem-reset">Reset settings and reload</button>
+      </div>
+      <details><summary>Technical details</summary><pre id="problem-detail"></pre></details>
+    </div>
+  </section>
+  <noscript>Pocket Arena needs JavaScript.</noscript>
+</body>
+</html>

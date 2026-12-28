@@ -1,0 +1,7 @@
+Pocket Arena uses these open-source works:
+
+three.js 0.188.0            MIT License, Copyright 2010-2026 three.js authors, https://threejs.org
+Rapier (rapier3d-compat) 0.21.0   Apache License 2.0, Copyright Dimforge, https://rapier.rs
+Barlow Condensed            SIL Open Font License 1.1, Copyright 2017 The Barlow Project Authors (full text in fonts/OFL.txt)
+
+All textures, sounds, models, branding and advertising names are original to Pocket Arena. Advertisers are fictional.

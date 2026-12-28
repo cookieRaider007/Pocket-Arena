@@ -1,0 +1,30 @@
+{
+  "name": "pocket-arena",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mixed reality miniature basketball for Meta Quest 3",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@fontsource/barlow-condensed": "6.0.1",
+    "iwer": "2.10.0",
+    "playwright": "1.66.1",
+    "sharp": "0.35.6",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  },
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "bake": "node tools/bake-textures.mjs",
+    "test": "vitest run",
+    "test:e2e": "vite build && node tests/e2e/run.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
