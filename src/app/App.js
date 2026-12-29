@@ -137,6 +137,7 @@ export class App {
       this.audio.impact(e.surface, e.strength, world(e.pos));
       if (e.surface === 'rim' && e.strength > 0.6) this.pulseAll(Math.min(0.25, e.strength * 0.08), 14);
     });
+    sim.on('spring', (e) => this.audio.play('spring', { gain: 0.25 + 0.5 * e.strength, rate: 1.08 - 0.16 * e.strength, pos: world(e.pos), gap: 0.12 }));
     sim.on('serve', (e) => { if (!this.paused) this.audio.play('serve', { gain: 0.32, rate: 0.95 + Math.random() * 0.1, pos: world(e.pos), gap: 0.08 }); });
     sim.on('shot', (e) => { this.view.setLastThrow(null); this.mode.onShot(e); });
     sim.on('miss', (e) => {
@@ -493,7 +494,7 @@ export class App {
       sim.update(dt);
     }
     this.#showAim();
-    view.scoreboard.set(this.mode.board());
+    view.scoreboard.set(this.mode.board()); view.setBaskets(this.mode.made);
     view.party.hot = this.store.settings.celebrate && this.mode.streak >= HOT_STREAK;
     view.update(dt, this.inverse, this.menuPressAmount);
     this.toasts.update(dt); this.panel.update(dt);

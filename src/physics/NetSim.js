@@ -1,4 +1,5 @@
 import { HOOP, BALL } from '../core/layout.js';
+import { HINGE } from './SpringRim.js';
 
 /**
  * Diamond-mesh net solved with position-based dynamics.
@@ -58,8 +59,9 @@ export class NetSim {
    * @param {Array<{pos:{x,y,z}, vel:{x,y,z}, held:boolean}>} balls
    * @param {(ball, dvx:number, dvy:number, dvz:number)=>void} push velocity change applied to a ball
    * @param {number} scale arena scale
+   * @param {SpringRim} [rim] carries the top row of the net
    */
-  step(seconds, balls, push, scale = 1) {
+  step(seconds, balls, push, scale = 1, rim = null) {
     // A net six times longer swings and brakes proportionally slower: same motion, stretched in time.
     const slow = Math.sqrt(scale), dt = seconds / slow;
     const top = HOOP.center.y + BALL.radius, bottom = HOOP.center.y - NET.length - BALL.radius * 2;
@@ -67,8 +69,10 @@ export class NetSim {
     for (const b of balls) {
       if (b.pos.y < top && b.pos.y > bottom && Math.hypot(b.pos.x - HOOP.center.x, b.pos.z - HOOP.center.z) < HOOP.radius + BALL.radius * 1.6) { touching = true; break; }
     }
-    if (touching) this.asleep = false;
+    const swinging = !!rim && (rim.moving || rim.prev !== 0);
+    if (touching || swinging) this.asleep = false;
     if (this.asleep) return;
+    if (swinging) this.#hang(rim.angle);
 
     const { pos, prev, rest, links, restLen, linkCount, count } = this;
     const cols = NET.cols;
@@ -136,10 +140,19 @@ export class NetSim {
       }
     }
     this.energy = energy;
-    if (!touching && energy < 1e-11) {
+    if (!touching && !swinging && energy < 1e-11) {
       let off = 0;
       for (let i = cols * 3; i < count * 3; i++) off = Math.max(off, Math.abs(pos[i] - rest[i]));
       if (off < 2e-4) this.asleep = true;
+    }
+  }
+
+  /** Tip the top row with the ring. */
+  #hang(angle) {
+    const { pos, prev, rest } = this, s = Math.sin(angle), c = Math.cos(angle);
+    for (let j = 0; j < NET.cols * 3; j += 3) {
+      const y = rest[j + 1] - HINGE.y, z = rest[j + 2] - HINGE.z;
+      prev[j + 1] = pos[j + 1] = HINGE.y + y * c - z * s; prev[j + 2] = pos[j + 2] = HINGE.z + y * s + z * c;
     }
   }
 

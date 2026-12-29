@@ -2,6 +2,11 @@
 
 Versions follow semantic versioning. Saves carry a schema number, and new settings are filled in so progress survives updates.
 
+## 0.4.0 (2026-12-29)
+
+- **Spring ring:** the ring is hinged at the backboard. A ball that hits it tips it down, and it snaps back and shivers. Harder hits near the front tip it further, dunks most of all. The net hangs from it and swings along, and hard hits add a springy twang.
+- **Baskets on the backboard:** the number of shots made shows on the glass at every size, in Free Play and Arcade Rush. It starts again with a new game.
+
 ## 0.3.2 (2026-12-29)
 
 - **Fixed: only a dot was left after a shot.** Without a floor, a shot ball shrinks away a few seconds after it lands. The same ball then came back as your next one, still shrunk to 2% of its size. Every waiting ball now has its full size.

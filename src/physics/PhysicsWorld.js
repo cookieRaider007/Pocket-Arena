@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { STEP, DRAG, ARENA, BALL, HOOP, BOARD, SCOREBOARD, SUPPORT, LED, STANDS, DISPENSER } from '../core/layout.js';
+import { HINGE, SpringRim } from './SpringRim.js';
 
 /**
  * Rapier world expressed in arena-local space.
@@ -60,6 +61,8 @@ export class PhysicsWorld {
     this.world.gravity = { x: 0, y: -metresPerSecond2 / scale, z: 0 };
   }
 
+  resetRim() { this.rim.reset(); this.rimBody.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); }
+
   /** Gravity in arena-local units. */
   get g() { return this.gravity / this.scale; }
 
@@ -85,6 +88,9 @@ export class PhysicsWorld {
     stage(0, f / 2 - 0.02, 0, ARENA.width, f + 0.04, ARENA.depth, 'floor');
     this.desk = this.#box(0, -0.05, 0, 2.4, 0.1, 2.0, 'desk');
 
+    // The ring hangs on its own body, hinged at the backboard.
+    this.rim = new SpringRim();
+    this.rimBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, HINGE.y, HINGE.z));
     // Hollow rim: a closed chain of capsules following the tube. Nothing spans the opening.
     const n = HOOP.segments;
     const half = HOOP.radius * Math.sin(Math.PI / n);
@@ -94,8 +100,8 @@ export class PhysicsWorld {
       // Rotate the capsule's Y axis onto the tangent (-sin a, 0, cos a): 90 degrees about (cos a, 0, sin a).
       const s = Math.SQRT1_2;
       this.#add(RAPIER.ColliderDesc.capsule(half, HOOP.tube)
-        .setTranslation(HOOP.center.x + Math.cos(a) * r, HOOP.center.y, HOOP.center.z + Math.sin(a) * r)
-        .setRotation({ x: Math.cos(a) * s, y: 0, z: Math.sin(a) * s, w: s }), 'rim');
+        .setTranslation(HOOP.center.x + Math.cos(a) * r, HOOP.center.y - HINGE.y, HOOP.center.z + Math.sin(a) * r - HINGE.z)
+        .setRotation({ x: Math.cos(a) * s, y: 0, z: Math.sin(a) * s, w: s }), 'rim', this.rimBody);
     }
     const backOfRim = HOOP.center.z - HOOP.radius;
     this.#box(0, HOOP.center.y - 0.0025, (backOfRim + BOARD.faceZ) / 2, 0.022, 0.004, backOfRim - BOARD.faceZ, 'rim');
@@ -180,7 +186,11 @@ export class PhysicsWorld {
     return { body, collider };
   }
 
-  step() { this.world.step(); }
+  step() {
+    const { rim } = this;
+    if (rim.step(this.scale)) this.rimBody.setNextKinematicRotation({ x: Math.sin(rim.angle / 2), y: 0, z: 0, w: Math.cos(rim.angle / 2) });
+    this.world.step();
+  }
 
   get activeBodies() {
     let n = 0;

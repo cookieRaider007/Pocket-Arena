@@ -1,6 +1,7 @@
 import { Emitter } from '../core/Emitter.js';
 import { ARENA, BALL, HOOP, BOARD, COURT, DISPENSER, FLICK_TEE, FLOAT_SPAWN, STANDS, seat } from '../core/layout.js';
 import { STEP, G, BALL_FILTER } from '../physics/PhysicsWorld.js';
+import { SpringRim } from '../physics/SpringRim.js';
 import { NetSim } from '../physics/NetSim.js';
 import { ScoreState, updateScore } from '../physics/ScoreDetector.js';
 
@@ -8,7 +9,7 @@ import { ScoreState, updateScore } from '../physics/ScoreDetector.js';
  * Everything that happens on the court, with no rendering or input dependencies.
  * The whole class runs headless under Node, which is how the physics is tested.
  *
- * Events: impact, score, miss, shot, serve, net
+ * Events: impact, spring, score, miss, shot, serve, net
  */
 export const POOL_SIZE = 12;
 const MAX_SUBSTEPS = 12;
@@ -155,7 +156,7 @@ export class Simulation extends Emitter {
   resetAll() {
     for (const b of this.balls) this.#pool(b);
     for (const s of this.slots) s.timer = 0;
-    this.net.reset();
+    this.net.reset(); this.physics.resetRim();
   }
 
   /** With no floor a ball vanishes below the hoop's base, or below the hand that threw it if that is lower. */
@@ -299,12 +300,12 @@ export class Simulation extends Emitter {
       const dvx = b.vel.x - b.vx, dvy = b.vel.y - b.vy + g * STEP, dvz = b.vel.z - b.vz;
       const hit = Math.hypot(dvx, dvy, dvz) * physics.scale;
       b.rolling *= 0.94;
-      if (hit > 0.012 * this.loud) this.#impact(b, hit);
+      if (hit > 0.012 * this.loud) this.#impact(b, hit, dvy);
       this.#limit(b);
       if (updateScore(b.score, b.prev, b.pos, false)) this.#scored(b);
     }
 
-    this.net.step(STEP, active, this.#push, physics.scale);
+    this.net.step(STEP, active, this.#push, physics.scale, physics.rim);
   }
 
   #moveParked(b) {
@@ -339,7 +340,7 @@ export class Simulation extends Emitter {
     let best = 0.008, name = 'padding';
     const test = (d, id) => { if (d < best) { best = d; name = id; } };
     for (const s of [p, q]) {
-      const ring = Math.hypot(Math.hypot(s.x - HOOP.center.x, s.z - HOOP.center.z) - HOOP.radius, s.y - HOOP.center.y);
+      const ring = Math.hypot(Math.hypot(s.x - HOOP.center.x, s.z - HOOP.center.z) - HOOP.radius, s.y - HOOP.center.y + this.physics.rim.drop(s.z));
       test(ring - HOOP.tube - r, 'rim');
       const bx = Math.max(Math.abs(s.x) - BOARD.width / 2, 0), by = Math.max(Math.abs(s.y - BOARD.centerY) - BOARD.height / 2, 0);
       const bz = Math.max(Math.abs(s.z - BOARD.centerZ) - BOARD.thickness / 2, 0);
@@ -355,8 +356,12 @@ export class Simulation extends Emitter {
     return name;
   }
 
-  #impact(b, strength) {
+  #impact(b, strength, dvy) {
     const surface = this.surfaceAt(b);
+    if (surface === 'rim') {
+      const turn = this.physics.rim.hit(dvy, b.pos.z, this.physics.scale);
+      if (turn > 1.5) this.emit('spring', { strength: Math.min(1, turn / 8), pos: b.pos });
+    }
     const shot = b.shot;
     if (surface === 'floor' || surface === 'desk') {
       if (this.hoopOnly && b.landed < 0) b.landed = 0;
@@ -390,6 +395,7 @@ export class Simulation extends Emitter {
       late: s.resolved, attempt: s.attempt, distance: s.dist * this.physics.scale,
     };
     s.resolved = true;
+    if (dunk) { this.physics.rim.speed += 7 / SpringRim.slow(this.physics.scale); this.emit('spring', { strength: 1, pos: b.pos }); }
     this.emit('score', info);
   }
 

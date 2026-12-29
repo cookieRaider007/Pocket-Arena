@@ -73,6 +73,26 @@ export class ScoreboardFace {
   }
 }
 
+/** Baskets made, lit on the glass above the target square. Shown with or without the scoreboard. */
+export class BasketCount {
+  constructor() {
+    Object.assign(this, canvasTexture(384, 192));
+    this.count = -1;
+  }
+  /** @returns {boolean} whether the count went up */
+  set(count) {
+    if (count === this.count) return false;
+    const up = count > this.count && this.count >= 0; this.count = count;
+    const { ctx, canvas: { width: W, height: H } } = this, x = W / 2;
+    ctx.clearRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(6,14,17,.8)';
+    ctx.font = `700 156px ${FONT}`; ctx.lineWidth = 14; ctx.strokeText(count, x, 130); ctx.fillStyle = '#ffb347'; ctx.fillText(count, x, 130);
+    ctx.font = `700 38px ${FONT}`; ctx.letterSpacing = '5px'; ctx.lineWidth = 9; ctx.strokeText('BASKETS', x + 2, 176); ctx.fillStyle = '#f4f6f5'; ctx.fillText('BASKETS', x + 2, 176); ctx.letterSpacing = '0px';
+    this.texture.needsUpdate = true;
+    return up;
+  }
+}
+
 /** Static engraved or printed label. */
 export function labelTexture(text, { w = 512, h = 128, bg = '#c8963e', fg = '#2a1a08', size = 70, spacing = '8px' } = {}) {
   const { ctx, texture } = canvasTexture(w, h);

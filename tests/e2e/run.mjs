@@ -168,6 +168,28 @@ test('ball stays visible: the shot one in flight, and every next one at full siz
   return `next ball ready after ${(r[0].wait / 72).toFixed(1)} s`;
 });
 
+test('spring ring and basket count: the ring tips and settles, the board counts every basket in both modes', async (p) => {
+  await enter(p);
+  const r = await p.evaluate(async () => {
+    const a = pocketArena, rim = a.sim.physics.rim, out = [];
+    const shoot = async (z, n = 200) => {
+      const b = rig.ready(), g = a.sim.physics.g, T = 0.45 * Math.sqrt(7.5 / g); a.sim.grab(b, 't'); a.sim.moveHeld(b, { x: 0, y: 0.2, z: 0.24 }, b.quat); await rig.tick(3);
+      a.sim.release(b, { x: 0, y: (0.072 + 0.5 * g * T * T) / T, z: z / T }, { x: 9, y: 0, z: 0 }); let most = 0, seen = 0;
+      await rig.tick(n, () => { most = Math.max(most, rim.angle); seen = Math.max(seen, a.view.rimHinge.rotation.x); }); return { most, seen };
+    };
+    for (const size of [1, 6.7]) {
+      a.setSize(size); a.startMode('free'); await rig.tick(110); const o = { size, zero: a.view.baskets.count };
+      for (let i = 0; i < 3; i++) await shoot(-0.34); o.three = a.view.baskets.count;
+      const hit = await shoot(-0.34 + 0.0365, 300); o.tip = hit.most; o.seen = hit.seen; o.level = !rim.moving && a.view.rimHinge.rotation.x === 0;
+      o.made = a.mode.made; o.shown = a.view.baskets.count;
+      a.startMode('rush'); await rig.tick(72 * 3 + 10); o.reset = a.view.baskets.count; await shoot(-0.34); o.rush = a.view.baskets.count; out.push(o);
+    }
+    return out;
+  });
+  ok(r.every((o) => o.zero === 0 && o.three === 3 && o.tip > 0.05 && o.seen > 0.04 && o.level && o.shown === o.made && o.reset === 0 && o.rush === 1), JSON.stringify(r));
+  return r.map((o) => `${o.size}x tips ${(o.tip * 57.3).toFixed(0)} degrees`).join(', ');
+});
+
 test('finger flick launches from the tee', async (p) => {
   await enter(p);
   const r = await p.evaluate(async () => {

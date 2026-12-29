@@ -3,7 +3,7 @@ import { synthesise } from './synth.js';
 
 const VOICES = 16;
 const RATE = 48000;
-const BUS = { bounce: 'effects', table: 'effects', soft: 'effects', rim: 'effects', board: 'effects', swish: 'effects', net: 'effects', serve: 'effects', grab: 'effects', buzzer: 'effects', fanfare: 'effects', beep: 'effects', go: 'effects', roll: 'effects', cheer: 'crowd', groan: 'crowd', click: 'ui', hover: 'ui', chime: 'ui' };
+const BUS = { bounce: 'effects', table: 'effects', soft: 'effects', rim: 'effects', board: 'effects', swish: 'effects', net: 'effects', serve: 'effects', grab: 'effects', buzzer: 'effects', fanfare: 'effects', spring: 'effects', beep: 'effects', go: 'effects', roll: 'effects', cheer: 'crowd', groan: 'crowd', click: 'ui', hover: 'ui', chime: 'ui' };
 
 export class AudioEngine {
   constructor() { this.ctx = null; this.buffers = {}; this.voices = []; this.next = 0; this.last = {}; this.pitch = 1; }

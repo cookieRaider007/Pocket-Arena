@@ -132,6 +132,23 @@ describe('hoop', () => {
   });
 });
 
+describe('spring ring', () => {
+  const swing = (scale, height, z = HOOP.center.z + HOOP.radius) => {
+    sim.physics.setGravity(9.81, scale); sim.resetAll(); const { rim } = sim.physics; let most = 0, least = 0, top = 0, hit = false, stretch = 0;
+    const b = launch({ x: 0.004, y: HOOP.center.y + BALL.radius + height, z }, zero);
+    run(0.6 * Math.sqrt(scale), () => { most = Math.max(most, rim.angle); least = Math.min(least, rim.angle); hit ||= rim.moving; stretch = Math.max(stretch, sim.net.maxStretch()); if (hit && b.vel.y > 0) top = Math.max(top, b.pos.y - HOOP.center.y - BALL.radius); });
+    run(5 * Math.sqrt(scale)); return { most, least, top, height, stretch, still: !rim.moving, asleep: sim.net.asleep };
+  };
+  it('tips down under a hit, shivers, comes back level, and the net follows', () => {
+    for (const scale of [1, 4, REAL_SCALE]) {
+      const soft = swing(scale, 0.03), hard = swing(scale, 0.15), back = swing(scale, 0.15, HOOP.center.z - HOOP.radius);
+      console.log(`x${scale} soft ${(soft.most * 57.3).toFixed(1)} hard ${(hard.most * 57.3).toFixed(1)} back ${(back.most * 57.3).toFixed(1)} deg, stretch ${hard.stretch.toFixed(2)}, bounce ${(hard.top / hard.height).toFixed(2)}`);
+      expect(hard.most).toBeGreaterThan(0.08); expect(hard.most).toBeLessThan(0.301); expect(soft.most).toBeLessThan(hard.most); expect(back.most).toBeLessThan(hard.most);
+      expect(hard.least).toBeLessThan(-0.01); expect([hard.still, hard.asleep]).toEqual([true, true]); expect(hard.top).toBeLessThan(hard.height); expect(hard.stretch).toBeLessThan(1.6);
+    }
+  });
+});
+
 describe('scoring', () => {
   it('rejects a ball that comes up through the ring and falls back', () => {
     launch({ x: 0, y: HOOP.center.y - 0.06, z: HOOP.center.z }, { x: 0, y: 1.6, z: 0 });
@@ -174,7 +191,7 @@ describe('scoring', () => {
       expect(log.score.length).toBe(through);
       if (log.score.length) makes++;
       if (surfaces().includes('rim')) rim++;
-      if (b.state === 'live' && b.pos.y > ARENA.floorY + 0.05 && b.restTime > 0.5) stuck++;
+      if (b.state === 'live' && b.pos.y > HOOP.center.y - 0.03 && b.restTime > 0.5) stuck++; // on the hoop; a ball in the stands is cleared by the game;
       sim.resetAll();
     }
     console.log(`random shots: ${makes}/400 made, ${rim} touched rim, ${stuck} stuck`);

@@ -8,8 +8,9 @@ import { ARENA, BALL, BOARD, COURT, DISPENSER, FLICK_TEE, HOOP, LED, MENU_BUTTON
 import { Batch } from './geometry.js';
 import { PALETTE as C } from './materials.js';
 import { createBallUniforms, createFloor, createTableShadow, updateBallUniforms } from './Floor.js';
-import { LedStrip, ScoreboardFace, labelTexture } from './Displays.js';
+import { BasketCount, LedStrip, ScoreboardFace, labelTexture } from './Displays.js';
 import { Celebration } from './Celebration.js';
+import { HINGE } from '../physics/SpringRim.js';
 import { FADE } from '../game/Simulation.js';
 import { NetView } from './NetView.js';
 
@@ -28,7 +29,7 @@ export class ArenaView {
     this.stage = new Group(); this.scoreGroup = new Group(); this.root.add(this.stage, this.scoreGroup);
     this.stage.add(this.floor, this.shadow);
     this.led = new LedStrip();
-    this.scoreboard = new ScoreboardFace();
+    this.scoreboard = new ScoreboardFace(); this.baskets = new BasketCount(); this.basketPop = 0;
 
     const b = new Batch();
     this.#foundation(b); this.#hoop(b); this.#stands(b); this.#boards(b);
@@ -39,7 +40,7 @@ export class ArenaView {
     this.root.add(this.net.strands, this.net.knots);
     this.#balls();
     this.#trajectory();
-    this.party = new Celebration(); this.root.add(this.party.group);
+    this.party = new Celebration(); this.root.add(this.party.group); this.hung.add(this.party.flames);
     this.rimFlash = 0;
   }
 
@@ -68,18 +69,21 @@ export class ArenaView {
     const b = new Batch(), score = new Batch(); // the hoop itself, and the scoreboard above it
     const m = this.mat, h = HOOP.center;
     const rim = new Mesh(new TorusGeometry(HOOP.radius, HOOP.tube, 14, 88), m.rim);
-    rim.rotation.x = Math.PI / 2; rim.position.set(h.x, h.y, h.z); this.root.add(rim);
+    rim.rotation.x = Math.PI / 2; rim.position.set(h.x, h.y, h.z);
+    // The ring, its bracket and hooks tip together about the hinge at the backboard.
+    const ring = new Batch(), hinge = (this.rimHinge = new Group()), hung = (this.hung = new Group());
+    hinge.position.set(0, HINGE.y, HINGE.z); hung.position.set(0, -HINGE.y, -HINGE.z); hinge.add(hung); this.root.add(hinge); hung.add(rim);
     this.rim = rim;
     const back = h.z - HOOP.radius;
-    b.box(m.metal, '#c24a14', 0, h.y - 0.0022, (back + BOARD.faceZ) / 2 + 0.0008, 0.021, 0.0028, back - BOARD.faceZ + 0.003, 0.0008);
+    ring.box(m.metal, '#c24a14', 0, h.y - 0.0022, (back + BOARD.faceZ) / 2 + 0.0008, 0.021, 0.0028, back - BOARD.faceZ + 0.003, 0.0008);
     b.box(m.metal, '#b04010', 0, h.y - 0.008, BOARD.faceZ + 0.0016, 0.026, 0.017, 0.0032, 0.001);
     for (const x of [-0.009, 0.009]) {
       for (const y of [-0.0035, -0.0125]) b.rod(m.metal, '#d9d9d6', [x, h.y + y, BOARD.faceZ + 0.003], [x, h.y + y, BOARD.faceZ + 0.0044], 0.0013, 6);
-      b.rod(m.metal, '#c24a14', [x, h.y - 0.0135, BOARD.faceZ + 0.003], [x * 1.6, h.y - 0.002, back + 0.004], 0.0011, 8);
+      ring.rod(m.metal, '#c24a14', [x, h.y - 0.0135, BOARD.faceZ + 0.003], [x * 1.6, h.y - 0.002, back + 0.004], 0.0011, 8);
     }
     for (let i = 0; i < 12; i++) { // net hooks under the ring
       const a = (i / 12) * Math.PI * 2, R = HOOP.radius;
-      b.rod(m.metal, '#c24a14', [Math.cos(a) * R, h.y - HOOP.tube * 0.7, h.z + Math.sin(a) * R], [Math.cos(a) * R, h.y - HOOP.tube - 0.0013, h.z + Math.sin(a) * R], 0.0006, 5);
+      ring.rod(m.metal, '#c24a14', [Math.cos(a) * R, h.y - HOOP.tube * 0.7, h.z + Math.sin(a) * R], [Math.cos(a) * R, h.y - HOOP.tube - 0.0013, h.z + Math.sin(a) * R], 0.0006, 5);
     }
 
     const { width: w, height: ht, centerY: y, faceZ: z, thickness: t } = BOARD;
@@ -97,11 +101,13 @@ export class ArenaView {
       b.box(m.gloss, white, 0, sy + k * (sh / 2 - l / 2), z + 0.0002, sw, l, 0.0008, 0.0002, 1);
       b.box(m.gloss, white, k * (sw / 2 - l / 2), sy, z + 0.0002, l, sh, 0.0008, 0.0002, 1);
     }
+    const count = (this.basketFace = new Mesh(new PlaneGeometry(0.1, 0.05), new MeshBasicMaterial({ map: this.baskets.texture, transparent: true, depthWrite: false, toneMapped: false })));
+    count.position.set(0, sy + sh / 2 + 0.0305, z + 0.0006); count.renderOrder = 4; this.root.add(count);
     // Bottom and corner padding.
     b.box(m.padding, C.ink, 0, y - ht / 2 - 0.0005, BOARD.centerZ, w + 0.004, 0.009, t + 0.004, 0.003, 3);
     for (const k of [-1, 1]) b.box(m.padding, C.ink, k * (w / 2 + 0.0003), y - ht / 2 + 0.013, BOARD.centerZ, 0.007, 0.034, t + 0.004, 0.003, 3);
 
-    b.build(this.root);
+    b.build(this.root); ring.build(hung);
     // Support: padded base, mast, twin arms.
     const P = SUPPORT.pole, F = ARENA.floorY, B = SUPPORT.base;
     stage.box(m.padding, C.ink, 0, F + B.h / 2, B.z, B.w, B.h, B.d, 0.006, 4);
@@ -300,6 +306,9 @@ export class ArenaView {
     });
   }
 
+  /** Baskets made in this game, on the backboard. */
+  setBaskets(n) { if (this.baskets.set(n)) this.basketPop = 1; }
+
   flash(strength = 1) { this.rimFlash = Math.max(this.rimFlash, strength); }
 
   update(dt, arenaInverse, menuPress) {
@@ -320,9 +329,11 @@ export class ArenaView {
     this.heldMesh.material.opacity = this.heldOpacity;
     if (held) this.heldMesh.instanceMatrix.needsUpdate = true;
     if (this.stage.visible) updateBallUniforms(this.uniforms, sim, arenaInverse);
+    const spring = sim.physics.rim; this.rimHinge.rotation.x = spring.prev + (spring.angle - spring.prev) * sim.alpha;
     this.net.update();
     this.led.update(dt);
     this.rimFlash = Math.max(0, this.rimFlash - dt * 1.8);
+    this.basketPop = Math.max(0, this.basketPop - dt * 3); this.basketFace.scale.setScalar(1 + 0.22 * this.basketPop * this.basketPop);
     this.party.update(dt, sim.balls);
     const { glow } = this.party, rim = Math.max(this.rimFlash, glow * 1.3);
     this.mat.rim.emissive.setRGB(0.55 * rim, 0.17 * rim, 0.02 * rim);

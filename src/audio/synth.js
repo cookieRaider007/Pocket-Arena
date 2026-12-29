@@ -66,11 +66,24 @@ export function synthesise(sr) {
     beep: modal(sr, 0.2, [[880, 1, 0.09], [1760, 0.25, 0.05]], null, 22),
     go: modal(sr, 0.5, [[1318.5, 1, 0.22], [2637, 0.25, 0.1], [1975, 0.3, 0.15]], null, 23),
     chime: modal(sr, 1.1, [[784, 0.7, 0.32], [1174.7, 0.6, 0.36], [1568, 0.45, 0.4], [2349, 0.2, 0.2]], null, 24),
-    fanfare: fanfare(sr),
+    fanfare: fanfare(sr), spring: spring(sr),
     buzzer: buzzer(sr),
     cheer: crowd(sr, 2.6, 1), groan: crowd(sr, 1.4, -1),
     roll: roll(sr),
   };
+}
+
+/** Steel on a stiff spring: a low twang that wobbles, with the hinge rattling against its stop. */
+function spring(sr) {
+  const n = Math.floor(sr * 0.7), out = new Float32Array(n);
+  let s = 53, lp = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr, wobble = 0.6 + 0.4 * Math.cos(TAU * 15 * t);
+    s = (s * 16807) % 2147483647; lp += (s / 1073741823.5 - 1 - lp) * 0.35;
+    const rattle = Math.max(0, Math.cos(TAU * 15 * t)) ** 12;
+    out[i] = (Math.sin(TAU * (118 * t + 0.35 * Math.sin(TAU * 15 * t))) + 0.45 * Math.sin(TAU * 271 * t) * Math.exp(-t * 9)) * wobble * Math.exp(-t * 6.5) + lp * rattle * Math.exp(-t * 8) * 0.7;
+  }
+  return finish(out, sr, 0.7);
 }
 
 /** A low thump, then brass climbing to a held chord. */
