@@ -1,6 +1,6 @@
 # What has been tested
 
-**Version 0.3.1 has not been verified on a physical headset by its developer.** Everything below ran on a computer.
+**Version 0.3.2 has not been verified on a physical headset by its developer.** Everything below ran on a computer.
 
 ## Verified automatically
 
@@ -24,6 +24,7 @@
 - Move ball: rescued from below desk height, stays put through size changes, remembered, put back. Kept clear of a detected desk.
 - Five in a row: fires once at the fifth basket at mini and real size, rim burns until a miss, everything is cleared afterwards, and the setting turns it off.
 - Reaching for the waiting ball: 60 approaches (sizes, hold styles, hand angles, slow and fast). It never falls, and big balls are always picked up and carried.
+- Every waiting, held or just-shot ball is drawn at full size. This is checked on every frame of every headset test.
 - Quest browser identity: light preset, small textures, chosen preset kept after reload.
 - Arcade Rush from countdown to results. 900 shots of continuous play. A device with no optional features.
 - Desktop and phone modes.

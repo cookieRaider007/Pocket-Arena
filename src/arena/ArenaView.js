@@ -307,7 +307,7 @@ export class ArenaView {
     let held = 0, n = 0; // only balls in play are sent to the GPU
     for (const b of sim.balls) {
       if (b.state === 'pool') continue;
-      let k = b.landed > FADE.start ? Math.max(0.02, (FADE.end - b.landed) / (FADE.end - FADE.start)) : 1;
+      let k = b.state === 'live' && b.landed > FADE.start ? Math.max(0.02, (FADE.end - b.landed) / (FADE.end - FADE.start)) : 1;
       if (sim.hoopOnly) k *= b.state === 'parked' ? Math.max(0.05, b.serveT) : b.state === 'live' && b.vel.y < 0 ? Math.min(1, Math.max(0.02, (b.renderPos.y - b.sink) / 0.1)) : 1;
       m4.compose(p.copy(b.renderPos), q.copy(b.renderQuat), s.set(k, k, k));
       if (b.held && this.heldOpacity > 0 && held < 2) this.heldMesh.setMatrixAt(held++, m4);

@@ -45,7 +45,17 @@
       await new Promise((f) => { setTimeout(f, 0); });
     },
     /** Every ball in play must have a drawable pose: a bad rotation makes it vanish without any error. */
-    checkBalls(app) { for (const b of app?.sim.balls ?? []) if (b.state !== 'pool' && ![b.renderPos, b.renderQuat].every((o) => Object.values(o).every(Number.isFinite))) this.broken ??= `${b.state} ball has no valid pose`; },
+    checkBalls(app) { for (const b of app?.sim.balls ?? []) if (b.state !== 'pool' && ![b.renderPos, b.renderQuat].every((o) => Object.values(o).every(Number.isFinite))) this.broken ??= `${b.state} ball has no valid pose`; this.checkSizes(app); },
+    /** What is drawn, not what is simulated: a ball that waits, is held or was just shot must have its full size. */
+    checkSizes(app) {
+      const m = app?.view?.ballMesh?.instanceMatrix.array; if (!m || !app.inXR) return;
+      let i = 0;
+      for (const b of app.sim.balls) {
+        if (b.state === 'pool') continue;
+        const o = i++ * 16, k = Math.hypot(m[o], m[o + 1], m[o + 2]);
+        if (((b.state === 'parked' && b.serveT >= 1) || b.state === 'held' || (b.state === 'live' && b.age < 1 && b.landed < 0 && b.pos.y - b.sink > 0.12)) && k < 0.99) this.broken ??= `${b.state} ball drawn at ${(k * 100).toFixed(0)}% of its size`;
+      }
+    },
     hand(side, pos, pose = 'play', anchor = 'grasp') { xrDevice.hands[side].setPin({ anchor, target: pos, wristRotation: POSE[pose] ?? pose }); },
     pinch(side, v) { xrDevice.hands[side].setPinchValueImmediate(v); },
     away() { this.hand('left', [-0.5, 0.7, 0.1]); this.hand('right', [0.5, 0.7, 0.1]); this.pinch('left', 0); this.pinch('right', 0); },

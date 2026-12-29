@@ -1,6 +1,6 @@
 # Pocket Arena
 
-A miniature basketball arena that sits on your real desk, for the Meta Quest 3 browser. Version 0.3.1.
+A miniature basketball arena that sits on your real desk, for the Meta Quest 3 browser. Version 0.3.2.
 
 ## Put it online with GitHub Pages
 

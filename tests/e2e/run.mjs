@@ -149,6 +149,25 @@ test('reaching for a waiting ball never knocks it down, and a big one stays in t
   return `${r.length} approaches, ${r.filter((o) => o.held).length} picked up`;
 });
 
+test('ball stays visible: the shot one in flight, and every next one at full size', async (p) => {
+  await enter(p);
+  const r = await p.evaluate(async () => {
+    const a = pocketArena, out = [];
+    for (const [size, arena] of [[6.7, 'full'], [4, 'full'], [1, 'hoop'], [1, 'full']]) {
+      a.set('arena', arena); a.setSize(size); await rig.tick(110); let shown = 0, wait = 0;
+      for (let i = 0; i < 6; i++) {
+        const b = rig.ready(); a.sim.grab(b, 't'); a.sim.moveHeld(b, { x: 0, y: 0.2, z: 0.24 }, b.quat); await rig.tick(3);
+        const T = 0.45 * Math.sqrt(7.5 / a.sim.physics.g), g = a.sim.physics.g; a.sim.release(b, { x: i % 2 ? 0.4 : 0, y: (0.072 + 0.5 * g * T * T) / T, z: -0.34 / T }, { x: 9, y: 0, z: 0 });
+        let t = 0; await rig.tick(330, () => { t++; if (!wait && rig.ready()) wait = t; }); if (rig.ready()) shown++;
+      }
+      out.push({ size, arena, shown, wait, broken: rig.broken });
+    }
+    return out;
+  });
+  ok(r.every((o) => o.shown === 6 && !o.broken && o.wait < 72), JSON.stringify(r));
+  return `next ball ready after ${(r[0].wait / 72).toFixed(1)} s`;
+});
+
 test('finger flick launches from the tee', async (p) => {
   await enter(p);
   const r = await p.evaluate(async () => {

@@ -2,6 +2,10 @@
 
 Versions follow semantic versioning. Saves carry a schema number, and new settings are filled in so progress survives updates.
 
+## 0.3.2 (2026-12-29)
+
+- **Fixed: only a dot was left after a shot.** Without a floor, a shot ball shrinks away a few seconds after it lands. The same ball then came back as your next one, still shrunk to 2% of its size. Every waiting ball now has its full size.
+
 ## 0.3.1 (2026-12-28)
 
 - **Fixed: the ball fell when you reached for it.** A hand arriving faster than about half a metre per second knocked the waiting ball loose, and a hand-size or real ball could only be picked up from underneath. A floating ball now stays put until a hand has it.
